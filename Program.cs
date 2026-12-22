@@ -12,20 +12,6 @@
 
     internal class Program
     {
-        static List<FoodSample> GetBalancedSamples(
-            List<FoodSample> samples)
-        {
-            Random random = new Random(42);
-
-            return samples
-                .GroupBy(s => s.Label)
-                .SelectMany(group =>
-                    group.OrderBy(x => random.Next()).Take(1))
-                .ToList()
-                .OrderBy(x => random.Next())
-                .ToList();
-        }
-
         static void Main(string[] args)
         {
             try
@@ -42,6 +28,8 @@
                     "training_epochs.csv"
                 );
 
+                string checkpointPath = Path.Combine(projectPath, "results", "checkpoints");
+
                 var dataset = new FoodDataset(datasetPath);
 
                 dataset.PrintStatistics();
@@ -54,7 +42,7 @@
 
                 torch.manual_seed(42);
 
-                using var model = new ResNet50(11);
+                using var model = new ResNet50(dataset.GetClassCount());
 
                 model.to(torch.CPU);
 
@@ -63,17 +51,14 @@
 
                 // Parametry testowe
                 int batchSize = 2;
-                int imageSize = 64;
-                int epochs = 1;
+                int imageSize = 96;
+                int epochs = 5;
 
                 double learningRate = 0.001;
 
-                // Pobranie zdjęć z każdej kategorii
-                var trainTest =
-                    GetBalancedSamples(trainingSamples);
+                var trainTest = trainingSamples;
 
-                var validationTest =
-                    GetBalancedSamples(validationSamples);
+                var validationTest = validationSamples;
 
                 Console.WriteLine("\n---------- KONFIGURACJA ----------");
 
@@ -100,6 +85,7 @@
                     model,
                     batchLoader,
                     csvPath,
+                    checkpointPath,
                     batchSize: batchSize,
                     imageSize: imageSize,
                     learningRate: learningRate
@@ -110,7 +96,8 @@
                     trainTest,
                     validationTest,
                     epochs,
-                    "resnet50_balanced_test"
+                    "resnet50_baseline_cpu"
+
                 );
 
                 Console.WriteLine("---------- TEST ZAKONCZONY! ----------");

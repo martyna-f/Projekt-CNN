@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using Projekt___testowanie_i_optymalizacja.Data;
 using Projekt___testowanie_i_optymalizacja.Models;
 using TorchSharp;
@@ -21,14 +22,19 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         private readonly int batchSize;
         private readonly int imageSize;
         private readonly double learningRate;
+
         private readonly string csvPath;
+        private readonly string checkpointPath;
 
         private readonly Random random = new Random(42);
+
+        private volatile bool stopRequested = false;
 
         public ResNetTrainer(
             ResNet50 model,
             FoodBatchLoader batchLoader,
             string csvPath,
+            string checkpointPath,
             int batchSize = 2,
             int imageSize = 64,
             double learningRate = 0.001)
@@ -36,9 +42,12 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             this.model = model;
             this.batchLoader = batchLoader;
             this.csvPath = csvPath;
+            this.checkpointPath = checkpointPath;
             this.batchSize = batchSize;
             this.imageSize = imageSize;
             this.learningRate = learningRate;
+
+            Directory.CreateDirectory(checkpointPath);
 
             optimizer = torch.optim.Adam(
                 model.parameters(),
@@ -50,16 +59,25 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             PrepareCsv();
         }
 
-        // Przygotowanie pliku CSV
+        // zatrzymanie treningu
+        public void RequestStop()
+        {
+            stopRequested = true;
+        }
+
+        // CSV
+
         private void PrepareCsv()
         {
             string? directory = Path.GetDirectoryName(csvPath);
 
             if (!string.IsNullOrEmpty(directory))
+            {
                 Directory.CreateDirectory(directory);
+            }
 
             if (!File.Exists(csvPath) ||
-    new FileInfo(csvPath).Length == 0)
+                new FileInfo(csvPath).Length == 0)
             {
                 File.WriteAllText(
                     csvPath,
@@ -69,7 +87,46 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             }
         }
 
-        // Mieszanie danych
+        // checkpointy
+        private void SaveCheckpoint(int epoch)
+        {
+            string finalPath = Path.Combine(
+                checkpointPath,
+                $"resnet50_epoch_{epoch:D2}.dat"
+            );
+
+            string tempPath = finalPath + ".tmp";
+
+            try
+            {
+                model.save(tempPath);
+
+                File.Move(
+                    tempPath,
+                    finalPath,
+                    true
+                );
+
+                Console.WriteLine(
+                    $"Checkpoint zapisany: {finalPath}"
+                );
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(
+                    $"BLAD ZAPISU CHECKPOINTU: {ex.Message}"
+                );
+
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
+
+                throw;
+            }
+        }
+
+        // mieszanie danych
         private void Shuffle(List<FoodSample> samples)
         {
             for (int i = samples.Count - 1; i > 0; i--)
@@ -81,7 +138,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             }
         }
 
-        // Trening jednej epoki
+        // trening jednej epoki
+
         private (double Loss, double Accuracy) TrainEpoch(
             List<FoodSample> samples)
         {
@@ -92,7 +150,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             int totalSamples = 0;
 
             int batchCount = (int)Math.Ceiling(
-                (double)samples.Count / batchSize);
+                (double)samples.Count / batchSize
+            );
 
             for (int batchIndex = 0;
                  batchIndex < batchCount;
@@ -104,7 +163,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
                 int currentBatchSize = Math.Min(
                     batchSize,
-                    samples.Count - startIndex);
+                    samples.Count - startIndex
+                );
 
                 var batch = batchLoader.LoadBatch(
                     samples,
@@ -119,18 +179,18 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
                 optimizer.zero_grad();
 
-                using var predictions = model.forward(images);
+                using var predictions =
+                    model.forward(images);
 
-                using var loss = criterion.call(
-                    predictions,
-                    labels
-                );
+                using var loss =
+                    criterion.call(predictions, labels);
 
                 loss.backward();
 
                 optimizer.step();
 
-                totalLoss += loss.ToSingle() * currentBatchSize;
+                totalLoss +=
+                    loss.ToSingle() * currentBatchSize;
 
                 using var predictedLabels =
                     predictions.argmax(1);
@@ -147,7 +207,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 {
                     Console.WriteLine(
                         $"Trening: batch {batchIndex + 1}/{batchCount} " +
-                        $"| Loss: {loss.ToSingle():F4}");
+                        $"| Loss: {loss.ToSingle():F4}"
+                    );
                 }
             }
 
@@ -157,7 +218,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             );
         }
 
-        // Walidacja modelu
+        // walidacja
         private (double Loss, double Accuracy) Evaluate(
             List<FoodSample> samples)
         {
@@ -170,7 +231,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             using (torch.no_grad())
             {
                 int batchCount = (int)Math.Ceiling(
-                    (double)samples.Count / batchSize);
+                    (double)samples.Count / batchSize
+                );
 
                 for (int batchIndex = 0;
                      batchIndex < batchCount;
@@ -182,7 +244,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
                     int currentBatchSize = Math.Min(
                         batchSize,
-                        samples.Count - startIndex);
+                        samples.Count - startIndex
+                    );
 
                     var batch = batchLoader.LoadBatch(
                         samples,
@@ -195,14 +258,14 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     using var images = batch.Images;
                     using var labels = batch.Labels;
 
-                    using var predictions = model.forward(images);
+                    using var predictions =
+                        model.forward(images);
 
-                    using var loss = criterion.call(
-                        predictions,
-                        labels
-                    );
+                    using var loss =
+                        criterion.call(predictions, labels);
 
-                    totalLoss += loss.ToSingle() * currentBatchSize;
+                    totalLoss +=
+                        loss.ToSingle() * currentBatchSize;
 
                     using var predictedLabels =
                         predictions.argmax(1);
@@ -222,7 +285,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             );
         }
 
-        // Zapisywanie wynikow do CSV
+        // zapis wynikow
+
         private void SaveResults(
             string experiment,
             int epoch,
@@ -253,7 +317,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             );
         }
 
-        // Pelny trening
+        // pelny trening
+
         public void Train(
             List<FoodSample> trainingSamples,
             List<FoodSample> validationSamples,
@@ -264,49 +329,79 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 validationSamples.Count == 0)
             {
                 throw new Exception(
-                    "Zbior treningowy lub walidacyjny jest pusty.");
+                    "Zbior treningowy lub walidacyjny jest pusty."
+                );
             }
 
-            Console.WriteLine("\n---------- TRAINING ----------");
+            Console.WriteLine("\n========== TRAINING ==========");
 
-            Stopwatch totalStopwatch = Stopwatch.StartNew();
+            Stopwatch totalStopwatch =
+                Stopwatch.StartNew();
 
             for (int epoch = 1; epoch <= epochs; epoch++)
             {
-                Console.WriteLine(
-                    $"\n---------- EPOKA {epoch}/{epochs} ----------");
+                if (stopRequested)
+                {
+                    Console.WriteLine(
+                        "Trening zatrzymany."
+                    );
 
-                Stopwatch epochStopwatch = Stopwatch.StartNew();
+                    break;
+                }
+
+                Console.WriteLine(
+                    $"\n========== EPOKA {epoch}/{epochs} =========="
+                );
+
+                Stopwatch epochStopwatch =
+                    Stopwatch.StartNew();
 
                 Shuffle(trainingSamples);
 
-                var trainMetrics = TrainEpoch(trainingSamples);
+                TrainEpoch(trainingSamples);
 
-                Console.WriteLine("\nRozpoczynam walidacje...");
+                Console.WriteLine(
+                    "\nObliczanie Training Accuracy..."
+                );
 
-                var valMetrics = Evaluate(validationSamples);
+                var trainMetrics =
+                    Evaluate(trainingSamples);
+
+                Console.WriteLine(
+                    "\nRozpoczynam walidacje..."
+                );
+
+                var valMetrics =
+                    Evaluate(validationSamples);
 
                 epochStopwatch.Stop();
 
                 double seconds =
                     epochStopwatch.Elapsed.TotalSeconds;
 
-                Console.WriteLine("\n---------- WYNIKI EPOKI ----------");
+                Console.WriteLine(
+                    "\n========== WYNIKI EPOKI =========="
+                );
 
                 Console.WriteLine(
-                    $"Training Loss: {trainMetrics.Loss:F4}");
+                    $"Training Loss: {trainMetrics.Loss:F4}"
+                );
 
                 Console.WriteLine(
-                    $"Training Accuracy: {trainMetrics.Accuracy:F2}%");
+                    $"Training Accuracy: {trainMetrics.Accuracy:F2}%"
+                );
 
                 Console.WriteLine(
-                    $"Validation Loss: {valMetrics.Loss:F4}");
+                    $"Validation Loss: {valMetrics.Loss:F4}"
+                );
 
                 Console.WriteLine(
-                    $"Validation Accuracy: {valMetrics.Accuracy:F2}%");
+                    $"Validation Accuracy: {valMetrics.Accuracy:F2}%"
+                );
 
                 Console.WriteLine(
-                    $"Czas epoki: {seconds:F2} s");
+                    $"Czas epoki: {seconds:F2} s"
+                );
 
                 SaveResults(
                     experimentName,
@@ -318,15 +413,32 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     seconds
                 );
 
-                Console.WriteLine("Wyniki zapisane do CSV.");
+                SaveCheckpoint(epoch);
+
+                Console.WriteLine(
+                    "Wyniki zapisane do CSV."
+                );
+
+                if (stopRequested)
+                {
+                    Console.WriteLine(
+                        "Trening zatrzymany bezpiecznie po zakonczeniu epoki."
+                    );
+
+                    break;
+                }
             }
 
             totalStopwatch.Stop();
 
-            Console.WriteLine("\n---------- KONIEC TRENINGU ----------");
+            Console.WriteLine(
+                "\n========== KONIEC TRENINGU =========="
+            );
 
             Console.WriteLine(
-                $"Calkowity czas: {totalStopwatch.Elapsed.TotalMinutes:F2} min");
+                $"Calkowity czas: {totalStopwatch.Elapsed.TotalMinutes:F2} min"
+            );
         }
     }
 }
+

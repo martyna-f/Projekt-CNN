@@ -20,6 +20,7 @@
     <Folder Include="Dataset\training\" />
     <Folder Include="Experiments\" />
     <Folder Include="Reports\" />
+    <Folder Include="Results\checkpoints\" />
   </ItemGroup>
 
 </Project>
