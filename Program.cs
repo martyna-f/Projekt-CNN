@@ -2,6 +2,8 @@
 {
     using Projekt___testowanie_i_optymalizacja.Data;
     using Projekt___testowanie_i_optymalizacja.Models;
+    using Projekt___testowanie_i_optymalizacja.Training;
+    using System.Diagnostics;
     using TorchSharp;
 
     internal class Program
@@ -15,69 +17,59 @@
                 string datasetPath =
                     @"C:\Users\marty\source\repos\Projekt-CNN\Dataset";
 
-                FoodDataset dataset = new FoodDataset(datasetPath);
+                Console.WriteLine("========== FOOD VISION ==========");
+
+                // Wczytanie danych
+                var dataset = new FoodDataset(datasetPath);
 
                 dataset.PrintStatistics();
 
                 var samples = dataset.LoadSamples("training");
 
-                FoodBatchLoader batchLoader =
-                    new FoodBatchLoader(dataset);
+                // Ustawienie ziarna losowego
+                torch.manual_seed(42);
 
-                int batchSize = 4;
-                int imageSize = 224;
+                // Utworzenie modelu od zera
+                using var model = new ResNet50(11);
 
-                var batch = batchLoader.LoadBatch(
-                    samples,
-                    startIndex: 0,
-                    batchSize: batchSize,
-                    imageSize: imageSize,
-                    normalize: false
+                model.to(torch.CPU);
+
+                // Batch Loader
+                var batchLoader = new FoodBatchLoader(dataset);
+
+                // Trainer
+                var trainer = new ResNetTrainer(
+                    model,
+                    batchLoader,
+                    batchSize: 2,
+                    imageSize: 64,
+                    learningRate: 0.001
                 );
 
-                using var images = batch.Images;
-                using var labels = batch.Labels;
+                Console.WriteLine("\n========== TRAINING TEST ==========");
+                Console.WriteLine("Model: ResNet50");
+                Console.WriteLine("Device: CPU");
+                Console.WriteLine("Batch size: 2");
+                Console.WriteLine("Image size: 64x64");
+                Console.WriteLine("Epochs: 1 batch");
 
-                Console.WriteLine("\n---------- BATCH TEST ----------");
+                Stopwatch stopwatch = Stopwatch.StartNew();
 
-                Console.WriteLine($"Batch size: {batchSize}");
-                Console.WriteLine($"Rozmiar obrazu: {imageSize}x{imageSize}");
+                float loss = trainer.TrainOneBatch(samples);
 
-                Console.WriteLine("\nTensor obrazow:");
-                Console.WriteLine(images);
+                stopwatch.Stop();
 
-                Console.WriteLine("\nTensor etykiet:");
-                Console.WriteLine(labels);
+                Console.WriteLine($"\nLoss: {loss:F4}");
+                Console.WriteLine(
+                    $"Czas treningu: {stopwatch.Elapsed.TotalSeconds:F2} s");
 
-                Console.WriteLine("\nLiczba batchy w training: " +
-                    batchLoader.GetBatchCount(
-                        "training", batchSize));
-
-                Console.WriteLine("\nBatch Loader dziala poprawnie!");
+                Console.WriteLine("\nTrening zakonczony!");
             }
             catch (Exception ex)
             {
                 Console.WriteLine("\nBLAD:");
                 Console.WriteLine(ex);
             }
-
-            Console.WriteLine("\n========== RESNET50 TEST ==========");
-
-            using var model = new ResNet50(numClasses: 11);
-
-            model.to(torch.CPU);
-
-            using var testInput = torch.rand(
-                new long[] { 2, 3, 224, 224 }
-            );
-
-            using var prediction = model.forward(testInput);
-
-            Console.WriteLine("Architektura: ResNet50");
-            Console.WriteLine($"Wejscie: {testInput}");
-            Console.WriteLine($"Wyjscie: {prediction}");
-
-            Console.WriteLine("ResNet50 dziala poprawnie!");
 
             Console.WriteLine("\nNacisnij dowolny klawisz...");
             Console.ReadKey();
