@@ -39,7 +39,7 @@ namespace Projekt___testowanie_i_optymalizacja.Data
                     $"Nie znaleziono folderu: {trainingPath}");
 
             classNames = Directory.GetDirectories(trainingPath)
-                .Select(Path.GetFileName)
+                .Select(path => Path.GetFileName(path)!)
                 .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 

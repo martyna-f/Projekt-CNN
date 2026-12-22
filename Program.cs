@@ -11,13 +11,30 @@
         {
             try
             {
-                string datasetPath = @"C:\Users\marty\source\repos\Projekt-CNN\Dataset";
+                string datasetPath =
+                    @"C:\Users\marty\source\repos\Projekt-CNN\Dataset";
 
                 FoodDataset dataset = new FoodDataset(datasetPath);
 
                 dataset.PrintStatistics();
 
-                Console.WriteLine("\nBaza danych zaladowana poprawnie!");
+                var samples = dataset.LoadSamples("training");
+
+                var firstImage = samples[0];
+
+                using var tensor = ImagePreprocessor.LoadImage(
+                    firstImage.ImagePath,
+                    224,
+                    224,
+                    normalize: false
+                );
+
+                Console.WriteLine("\n---------- IMAGE TEST ----------");
+                Console.WriteLine($"Sciezka: {firstImage.ImagePath}");
+                Console.WriteLine($"Etykieta: {firstImage.Label}");
+                Console.WriteLine($"Tensor: {tensor}");
+                Console.WriteLine("Przetwarzanie zdjecia zakonczone!");
+
             }
             catch (Exception ex)
             {
