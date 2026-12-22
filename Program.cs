@@ -1,5 +1,9 @@
 ﻿    namespace Projekt___testowanie_i_optymalizacja
 {
+    using System;
+    using System.IO;
+    using System.Collections.Generic;
+    using System.Linq;
     using Projekt___testowanie_i_optymalizacja.Data;
     using Projekt___testowanie_i_optymalizacja.Models;
     using Projekt___testowanie_i_optymalizacja.Training;
@@ -8,7 +12,19 @@
 
     internal class Program
     {
-        
+        static List<FoodSample> GetBalancedSamples(
+            List<FoodSample> samples)
+        {
+            Random random = new Random(42);
+
+            return samples
+                .GroupBy(s => s.Label)
+                .SelectMany(group =>
+                    group.OrderBy(x => random.Next()).Take(1))
+                .ToList()
+                .OrderBy(x => random.Next())
+                .ToList();
+        }
 
         static void Main(string[] args)
         {
@@ -17,53 +33,88 @@
                 string datasetPath =
                     @"C:\Users\marty\source\repos\Projekt-CNN\Dataset";
 
-                Console.WriteLine("========== FOOD VISION ==========");
+                string projectPath =
+                    Directory.GetParent(datasetPath)!.FullName;
 
-                // Wczytanie danych
+                string csvPath = Path.Combine(
+                    projectPath,
+                    "results",
+                    "training_epochs.csv"
+                );
+
                 var dataset = new FoodDataset(datasetPath);
 
                 dataset.PrintStatistics();
 
-                var samples = dataset.LoadSamples("training");
+                var trainingSamples =
+                    dataset.LoadSamples("training");
 
-                // Ustawienie ziarna losowego
+                var validationSamples =
+                    dataset.LoadSamples("validation");
+
                 torch.manual_seed(42);
 
-                // Utworzenie modelu od zera
                 using var model = new ResNet50(11);
 
                 model.to(torch.CPU);
 
-                // Batch Loader
-                var batchLoader = new FoodBatchLoader(dataset);
+                var batchLoader =
+                    new FoodBatchLoader(dataset);
 
-                // Trainer
+                // Parametry testowe
+                int batchSize = 2;
+                int imageSize = 64;
+                int epochs = 1;
+
+                double learningRate = 0.001;
+
+                // Pobranie zdjęć z każdej kategorii
+                var trainTest =
+                    GetBalancedSamples(trainingSamples);
+
+                var validationTest =
+                    GetBalancedSamples(validationSamples);
+
+                Console.WriteLine("\n---------- KONFIGURACJA ----------");
+
+                Console.WriteLine("Model: ResNet50");
+                Console.WriteLine("Device: CPU");
+                Console.WriteLine($"Batch size: {batchSize}");
+                Console.WriteLine($"Image size: {imageSize}x{imageSize}");
+                Console.WriteLine($"Epoki: {epochs}");
+                Console.WriteLine($"Learning rate: {learningRate}");
+                Console.WriteLine($"Zdjecia treningowe: {trainTest.Count}");
+                Console.WriteLine($"Zdjecia walidacyjne: {validationTest.Count}");
+                Console.WriteLine(
+                    "Liczba kategorii treningowych: " +
+                    trainTest.Select(x => x.Label)
+                        .Distinct().Count());
+
+                Console.WriteLine(
+                    "Liczba kategorii walidacyjnych: " +
+                    validationTest.Select(x => x.Label)
+                        .Distinct().Count());
+
+                // Utworzenie trenera
                 var trainer = new ResNetTrainer(
                     model,
                     batchLoader,
-                    batchSize: 2,
-                    imageSize: 64,
-                    learningRate: 0.001
+                    csvPath,
+                    batchSize: batchSize,
+                    imageSize: imageSize,
+                    learningRate: learningRate
                 );
 
-                Console.WriteLine("\n========== TRAINING TEST ==========");
-                Console.WriteLine("Model: ResNet50");
-                Console.WriteLine("Device: CPU");
-                Console.WriteLine("Batch size: 2");
-                Console.WriteLine("Image size: 64x64");
-                Console.WriteLine("Epochs: 1 batch");
+                // Uruchomienie treningu
+                trainer.Train(
+                    trainTest,
+                    validationTest,
+                    epochs,
+                    "resnet50_balanced_test"
+                );
 
-                Stopwatch stopwatch = Stopwatch.StartNew();
-
-                float loss = trainer.TrainOneBatch(samples);
-
-                stopwatch.Stop();
-
-                Console.WriteLine($"\nLoss: {loss:F4}");
-                Console.WriteLine(
-                    $"Czas treningu: {stopwatch.Elapsed.TotalSeconds:F2} s");
-
-                Console.WriteLine("\nTrening zakonczony!");
+                Console.WriteLine("---------- TEST ZAKONCZONY! ----------");
+                Console.WriteLine($"\nRaport zapisany w: {csvPath}");
             }
             catch (Exception ex)
             {
