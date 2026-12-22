@@ -50,9 +50,9 @@
                     new FoodBatchLoader(dataset);
 
                 // Parametry testowe
-                int batchSize = 2;
-                int imageSize = 96;
-                int epochs = 5;
+                int batchSize = 1;
+                int imageSize = 64;
+                int epochs = 2; 
 
                 double learningRate = 0.001;
 
