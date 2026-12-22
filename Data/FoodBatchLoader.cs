@@ -21,7 +21,7 @@ namespace Projekt___testowanie_i_optymalizacja.Data
         {
             if (batchSize <= 0)
                 throw new ArgumentException(
-                    "Batch size musi byc wiekszy od zera.");
+                    "Batch size musi być większy od zera.");
 
             int sampleCount = dataset.LoadSamples(split).Count;
 
@@ -29,17 +29,23 @@ namespace Projekt___testowanie_i_optymalizacja.Data
                 (double)sampleCount / batchSize);
         }
 
-        // Wczytywanie jednej partii zdjec
+        // Wczytywanie partii danych
+
         public (torch.Tensor Images, torch.Tensor Labels) LoadBatch(
             List<FoodSample> samples,
             int startIndex,
             int batchSize,
             int imageSize = 224,
-            bool normalize = false)
+            bool normalize = false,
+            bool augmentation = false)
         {
             if (batchSize <= 0)
                 throw new ArgumentException(
-                    "Batch size musi byc wiekszy od zera.");
+                    "Batch size musi być większy od zera.");
+
+            if (imageSize <= 0)
+                throw new ArgumentException(
+                    "ImageSize musi być większy od zera.");
 
             if (startIndex < 0 || startIndex >= samples.Count)
                 throw new ArgumentOutOfRangeException(
@@ -50,6 +56,7 @@ namespace Projekt___testowanie_i_optymalizacja.Data
                 samples.Count - startIndex);
 
             List<torch.Tensor> imageTensors = new();
+
             long[] labels = new long[count];
 
             try
@@ -62,9 +69,11 @@ namespace Projekt___testowanie_i_optymalizacja.Data
                         sample.ImagePath,
                         imageSize,
                         imageSize,
-                        normalize);
+                        normalize,
+                        augmentation);
 
                     imageTensors.Add(image);
+
                     labels[i] = sample.Label;
                 }
 
@@ -85,4 +94,5 @@ namespace Projekt___testowanie_i_optymalizacja.Data
         }
     }
 }
+
 

@@ -26,7 +26,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         private readonly string csvPath;
         private readonly string checkpointPath;
 
-        private readonly Random random = new Random(42);
+        private readonly Random random;
 
         private volatile bool stopRequested = false;
 
@@ -44,6 +44,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             this.checkpointPath = checkpointPath;
             this.config = config;
             this.config.Validate();
+
+            random = new Random(config.Seed);
 
             Directory.CreateDirectory(checkpointPath);
 
@@ -142,6 +144,14 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         private (double Loss, double Accuracy) TrainEpoch(
             List<FoodSample> samples)
         {
+
+            if (samples == null || samples.Count == 0)
+            {
+                throw new ArgumentException(
+                    "Zbiór treningowy jest pusty."
+                );
+            }
+
             model.train();
 
             double totalLoss = 0;
@@ -221,6 +231,14 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         private (double Loss, double Accuracy) Evaluate(
             List<FoodSample> samples)
         {
+
+            if (samples == null || samples.Count == 0)
+            {
+                throw new ArgumentException(
+                    "Zbiór danych do ewaluacji jest pusty."
+                );
+            }
+
             model.eval();
 
             double totalLoss = 0;

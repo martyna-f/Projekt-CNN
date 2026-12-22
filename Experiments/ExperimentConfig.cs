@@ -14,9 +14,9 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
 
         public string Device { get; set; } = "CPU";
 
-        public int BatchSize { get; set; } = 1;
+        public int BatchSize { get; set; } = 4;
 
-        public int ImageSize { get; set; } = 64;
+        public int ImageSize { get; set; } = 96;
 
         public int Epochs { get; set; } = 2;
 
@@ -30,25 +30,61 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
 
         public bool TransferLearning { get; set; } = false;
 
+        public bool ValidateEveryEpoch { get; set; } = true;
+
+        public int Seed { get; set; } = 42;
+
         public void Validate()
         {
             if (string.IsNullOrWhiteSpace(ExperimentName))
-                throw new ArgumentException("Brak nazwy eksperymentu.");
+                throw new ArgumentException(
+                    "Brak nazwy eksperymentu.");
+
+            if (string.IsNullOrWhiteSpace(Architecture))
+                throw new ArgumentException(
+                    "Brak nazwy architektury.");
 
             if (BatchSize <= 0)
-                throw new ArgumentException("BatchSize musi być większy od 0.");
+                throw new ArgumentException(
+                    "BatchSize musi być większy od 0.");
 
             if (ImageSize <= 0)
-                throw new ArgumentException("ImageSize musi być większy od 0.");
+                throw new ArgumentException(
+                    "ImageSize musi być większy od 0.");
 
             if (Epochs <= 0)
-                throw new ArgumentException("Epochs musi być większe od 0.");
+                throw new ArgumentException(
+                    "Epochs musi być większe od 0.");
 
-            if (LearningRate <= 0)
-                throw new ArgumentException("LearningRate musi być większy od 0.");
+            if (LearningRate <= 0 ||
+                double.IsNaN(LearningRate) ||
+                double.IsInfinity(LearningRate))
+            {
+                throw new ArgumentException(
+                    "LearningRate musi być poprawną liczbą większą od 0.");
+            }
 
-            if (Dropout < 0 || Dropout >= 1)
-                throw new ArgumentException("Dropout musi być z zakresu [0, 1).");
+            if (Dropout < 0 || Dropout >= 1 ||
+                double.IsNaN(Dropout))
+            {
+                throw new ArgumentException(
+                    "Dropout musi być z zakresu [0, 1).");
+            }
+
+            if (Seed < 0)
+                throw new ArgumentException(
+                    "Seed nie może być ujemny.");
+
+            if (!Device.Equals(
+                "CPU",
+                StringComparison.OrdinalIgnoreCase) &&
+                !Device.Equals(
+                "GPU",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException(
+                    "Nieobsługiwane urządzenie. Wybierz CPU lub GPU.");
+            }
         }
     }
 }

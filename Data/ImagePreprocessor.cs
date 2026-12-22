@@ -12,6 +12,7 @@ namespace Projekt___testowanie_i_optymalizacja.Data
 {
     public static class ImagePreprocessor
     {
+
         // ImageNet RGB
         private static readonly float[] Mean =
         {
@@ -23,14 +24,24 @@ namespace Projekt___testowanie_i_optymalizacja.Data
             0.229f, 0.224f, 0.225f
         };
 
+        private static readonly Random random = new Random(42);
+
+        private static readonly object randomLock = new object();
+
         public static torch.Tensor LoadImage(
             string imagePath,
             int width = 224,
             int height = 224,
-            bool normalize = false)
+            bool normalize = false,
+            bool augmentation = false)
         {
             using Image<Rgb24> image =
                 Image.Load<Rgb24>(imagePath);
+
+            if (augmentation)
+            {
+                ApplyAugmentation(image);
+            }
 
             // Zmiana rozmiaru zdjecia
             image.Mutate(x => x.Resize(width, height));
@@ -44,8 +55,7 @@ namespace Projekt___testowanie_i_optymalizacja.Data
             {
                 for (int y = 0; y < height; y++)
                 {
-                    Span<Rgb24> row =
-                        accessor.GetRowSpan(y);
+                    Span<Rgb24> row = accessor.GetRowSpan(y);
 
                     for (int x = 0; x < width; x++)
                     {
@@ -72,6 +82,52 @@ namespace Projekt___testowanie_i_optymalizacja.Data
             });
 
             return torch.tensor(data).reshape(3, height, width);
+        }
+
+        private static void ApplyAugmentation(Image<Rgb24> image)
+        {
+            bool flip;
+            float rotation;
+            float brightness;
+            float zoom;
+
+            lock (randomLock)
+            {
+                flip = random.NextDouble() < 0.5;
+
+                rotation = (float)(random.NextDouble() * 20.0 - 10.0);
+
+                brightness = (float)(0.85 + random.NextDouble() * 0.30);
+
+                zoom = (float)(0.90 + random.NextDouble() * 0.10);
+            }
+
+            image.Mutate(x =>
+            {
+                if (flip)
+                {
+                    x.Flip(FlipMode.Horizontal);
+                }
+
+                x.Rotate(rotation);
+
+                x.Brightness(brightness);
+
+                if (zoom < 0.999f)
+                {
+                    int newWidth = Math.Max(
+                        1,
+                        (int)(image.Width * zoom));
+
+                    int newHeight = Math.Max(
+                        1,
+                        (int)(image.Height * zoom));
+
+                    x.Resize(newWidth, newHeight);
+
+                    x.Resize(image.Width, image.Height);
+                }
+            });
         }
     }
 }
