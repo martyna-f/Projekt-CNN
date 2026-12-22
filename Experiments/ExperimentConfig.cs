@@ -29,5 +29,26 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
         public double Dropout { get; set; } = 0.0;
 
         public bool TransferLearning { get; set; } = false;
+
+        public void Validate()
+        {
+            if (string.IsNullOrWhiteSpace(ExperimentName))
+                throw new ArgumentException("Brak nazwy eksperymentu.");
+
+            if (BatchSize <= 0)
+                throw new ArgumentException("BatchSize musi być większy od 0.");
+
+            if (ImageSize <= 0)
+                throw new ArgumentException("ImageSize musi być większy od 0.");
+
+            if (Epochs <= 0)
+                throw new ArgumentException("Epochs musi być większe od 0.");
+
+            if (LearningRate <= 0)
+                throw new ArgumentException("LearningRate musi być większy od 0.");
+
+            if (Dropout < 0 || Dropout >= 1)
+                throw new ArgumentException("Dropout musi być z zakresu [0, 1).");
+        }
     }
 }

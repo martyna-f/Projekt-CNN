@@ -7,8 +7,10 @@ using System.IO;
 using System.Threading;
 using Projekt___testowanie_i_optymalizacja.Data;
 using Projekt___testowanie_i_optymalizacja.Models;
+using Projekt___testowanie_i_optymalizacja.Experiments;
 using TorchSharp;
 using static TorchSharp.torch.nn;
+
 
 namespace Projekt___testowanie_i_optymalizacja.Training
 {
@@ -19,9 +21,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         private readonly torch.optim.Optimizer optimizer;
         private readonly Loss<torch.Tensor, torch.Tensor, torch.Tensor> criterion;
 
-        private readonly int batchSize;
-        private readonly int imageSize;
-        private readonly double learningRate;
+        private readonly ExperimentConfig config;
 
         private readonly string csvPath;
         private readonly string checkpointPath;
@@ -30,34 +30,33 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
         private volatile bool stopRequested = false;
 
+
         public ResNetTrainer(
             ResNet50 model,
             FoodBatchLoader batchLoader,
             string csvPath,
             string checkpointPath,
-            int batchSize = 2,
-            int imageSize = 64,
-            double learningRate = 0.001)
+            ExperimentConfig config)
         {
             this.model = model;
             this.batchLoader = batchLoader;
             this.csvPath = csvPath;
             this.checkpointPath = checkpointPath;
-            this.batchSize = batchSize;
-            this.imageSize = imageSize;
-            this.learningRate = learningRate;
+            this.config = config;
+            this.config.Validate();
 
             Directory.CreateDirectory(checkpointPath);
 
             optimizer = torch.optim.Adam(
                 model.parameters(),
-                lr: learningRate
+                lr: config.LearningRate
             );
 
             criterion = CrossEntropyLoss();
 
             PrepareCsv();
         }
+
 
         // zatrzymanie treningu
         public void RequestStop()
@@ -92,7 +91,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         {
             string finalPath = Path.Combine(
                 checkpointPath,
-                $"resnet50_epoch_{epoch:D2}.dat"
+                $"{config.ExperimentName}_epoch_{epoch:D2}.dat"
             );
 
             string tempPath = finalPath + ".tmp";
@@ -150,7 +149,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             int totalSamples = 0;
 
             int batchCount = (int)Math.Ceiling(
-                (double)samples.Count / batchSize
+                (double)samples.Count / config.BatchSize
             );
 
             for (int batchIndex = 0;
@@ -159,19 +158,19 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             {
                 using var scope = torch.NewDisposeScope();
 
-                int startIndex = batchIndex * batchSize;
+                int startIndex = batchIndex * config.BatchSize;
 
                 int currentBatchSize = Math.Min(
-                    batchSize,
+                    config.BatchSize,
                     samples.Count - startIndex
                 );
 
                 var batch = batchLoader.LoadBatch(
                     samples,
                     startIndex,
-                    batchSize,
-                    imageSize,
-                    normalize: false
+                    config.BatchSize,
+                    config.ImageSize,
+                    normalize: config.Normalize
                 );
 
                 using var images = batch.Images;
@@ -231,7 +230,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             using (torch.no_grad())
             {
                 int batchCount = (int)Math.Ceiling(
-                    (double)samples.Count / batchSize
+                    (double)samples.Count / config.BatchSize
                 );
 
                 for (int batchIndex = 0;
@@ -240,19 +239,19 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 {
                     using var scope = torch.NewDisposeScope();
 
-                    int startIndex = batchIndex * batchSize;
+                    int startIndex = batchIndex * config.BatchSize;
 
                     int currentBatchSize = Math.Min(
-                        batchSize,
+                        config.BatchSize,
                         samples.Count - startIndex
                     );
 
                     var batch = batchLoader.LoadBatch(
                         samples,
                         startIndex,
-                        batchSize,
-                        imageSize,
-                        normalize: false
+                        config.BatchSize,
+                        config.ImageSize,
+                        normalize: config.Normalize
                     );
 
                     using var images = batch.Images;
@@ -298,12 +297,12 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         {
             string line = string.Join(",",
                 experiment,
-                "ResNet50",
-                "CPU",
+                config.Architecture,
+                config.Device,
                 epoch.ToString(CultureInfo.InvariantCulture),
-                batchSize.ToString(CultureInfo.InvariantCulture),
-                imageSize.ToString(CultureInfo.InvariantCulture),
-                learningRate.ToString(CultureInfo.InvariantCulture),
+                config.BatchSize.ToString(CultureInfo.InvariantCulture),
+                config.ImageSize.ToString(CultureInfo.InvariantCulture),
+                config.LearningRate.ToString(CultureInfo.InvariantCulture),
                 trainLoss.ToString("F4", CultureInfo.InvariantCulture),
                 trainAccuracy.ToString("F2", CultureInfo.InvariantCulture),
                 valLoss.ToString("F4", CultureInfo.InvariantCulture),

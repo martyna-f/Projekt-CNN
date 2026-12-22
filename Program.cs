@@ -7,6 +7,7 @@
     using Projekt___testowanie_i_optymalizacja.Data;
     using Projekt___testowanie_i_optymalizacja.Models;
     using Projekt___testowanie_i_optymalizacja.Training;
+    using Projekt___testowanie_i_optymalizacja.Experiments;
     using System.Diagnostics;
     using TorchSharp;
 
@@ -50,11 +51,25 @@
                     new FoodBatchLoader(dataset);
 
                 // Parametry testowe
-                int batchSize = 1;
-                int imageSize = 64;
-                int epochs = 2; 
 
-                double learningRate = 0.001;
+                var config = new ExperimentConfig
+                {
+                    ExperimentName = "resnet50_baseline_cpu",
+                    Architecture = "ResNet50",
+                    Device = "CPU",
+
+                    BatchSize = 1,
+                    ImageSize = 64,
+                    Epochs = 2,
+
+                    LearningRate = 0.001,
+
+                    Normalize = false,
+                    Augmentation = false,
+                    Dropout = 0.0,
+                    TransferLearning = false
+                };
+
 
                 var trainTest = trainingSamples;
 
@@ -62,23 +77,12 @@
 
                 Console.WriteLine("\n---------- KONFIGURACJA ----------");
 
-                Console.WriteLine("Model: ResNet50");
-                Console.WriteLine("Device: CPU");
-                Console.WriteLine($"Batch size: {batchSize}");
-                Console.WriteLine($"Image size: {imageSize}x{imageSize}");
-                Console.WriteLine($"Epoki: {epochs}");
-                Console.WriteLine($"Learning rate: {learningRate}");
-                Console.WriteLine($"Zdjecia treningowe: {trainTest.Count}");
-                Console.WriteLine($"Zdjecia walidacyjne: {validationTest.Count}");
-                Console.WriteLine(
-                    "Liczba kategorii treningowych: " +
-                    trainTest.Select(x => x.Label)
-                        .Distinct().Count());
-
-                Console.WriteLine(
-                    "Liczba kategorii walidacyjnych: " +
-                    validationTest.Select(x => x.Label)
-                        .Distinct().Count());
+                Console.WriteLine($"Model: {config.Architecture}");
+                Console.WriteLine($"Device: {config.Device}");
+                Console.WriteLine($"Batch size: {config.BatchSize}");
+                Console.WriteLine($"Image size: {config.ImageSize}x{config.ImageSize}");
+                Console.WriteLine($"Epoki: {config.Epochs}");
+                Console.WriteLine($"Learning rate: {config.LearningRate}");
 
                 // Utworzenie trenera
                 var trainer = new ResNetTrainer(
@@ -86,18 +90,15 @@
                     batchLoader,
                     csvPath,
                     checkpointPath,
-                    batchSize: batchSize,
-                    imageSize: imageSize,
-                    learningRate: learningRate
+                    config
                 );
 
                 // Uruchomienie treningu
                 trainer.Train(
                     trainTest,
                     validationTest,
-                    epochs,
-                    "resnet50_baseline_cpu"
-
+                    config.Epochs,
+                    config.ExperimentName
                 );
 
                 Console.WriteLine("---------- TEST ZAKONCZONY! ----------");
