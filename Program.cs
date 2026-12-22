@@ -20,31 +20,48 @@
 
                 var samples = dataset.LoadSamples("training");
 
-                var firstImage = samples[0];
+                FoodBatchLoader batchLoader =
+                    new FoodBatchLoader(dataset);
 
-                using var tensor = ImagePreprocessor.LoadImage(
-                    firstImage.ImagePath,
-                    224,
-                    224,
+                int batchSize = 4;
+                int imageSize = 224;
+
+                var batch = batchLoader.LoadBatch(
+                    samples,
+                    startIndex: 0,
+                    batchSize: batchSize,
+                    imageSize: imageSize,
                     normalize: false
                 );
 
-                Console.WriteLine("\n---------- IMAGE TEST ----------");
-                Console.WriteLine($"Sciezka: {firstImage.ImagePath}");
-                Console.WriteLine($"Etykieta: {firstImage.Label}");
-                Console.WriteLine($"Tensor: {tensor}");
-                Console.WriteLine("Przetwarzanie zdjecia zakonczone!");
+                using var images = batch.Images;
+                using var labels = batch.Labels;
 
+                Console.WriteLine("\n---------- BATCH TEST ----------");
+
+                Console.WriteLine($"Batch size: {batchSize}");
+                Console.WriteLine($"Rozmiar obrazu: {imageSize}x{imageSize}");
+
+                Console.WriteLine("\nTensor obrazow:");
+                Console.WriteLine(images);
+
+                Console.WriteLine("\nTensor etykiet:");
+                Console.WriteLine(labels);
+
+                Console.WriteLine("\nLiczba batchy w training: " +
+                    batchLoader.GetBatchCount(
+                        "training", batchSize));
+
+                Console.WriteLine("\nBatch Loader dziala poprawnie!");
             }
             catch (Exception ex)
             {
                 Console.WriteLine("\nBLAD:");
-                Console.WriteLine(ex.Message);
+                Console.WriteLine(ex);
             }
 
             Console.WriteLine("\nNacisnij dowolny klawisz...");
             Console.ReadKey();
-
         }
     }
 }
