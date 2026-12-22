@@ -1,0 +1,28 @@
+﻿
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Build files
+bin/
+obj/
+
+# Dataset
+dataset/
+
+# Trained models
+*.pt
+*.pth
+*.onnx
+
+# Experiment results
+results/
+checkpoints/
+
+# Temporary files
+*.tmp
+*.log
+
+# Windows
+Thumbs.db
