@@ -23,86 +23,81 @@
                 string projectPath =
                     Directory.GetParent(datasetPath)!.FullName;
 
-                string csvPath = Path.Combine(
-                    projectPath,
-                    "results",
-                    "training_epochs.csv"
-                );
+                string resultsPath =
+                    Path.Combine(projectPath, "Results");
 
-                string checkpointPath = Path.Combine(projectPath, "results", "checkpoints");
-
+                // Wczytanie zbioru danych
                 var dataset = new FoodDataset(datasetPath);
 
                 dataset.PrintStatistics();
 
-                var trainingSamples =
-                    dataset.LoadSamples("training");
-
-                var validationSamples =
-                    dataset.LoadSamples("validation");
-
-                torch.manual_seed(42);
-
-                using var model = new ResNet50(dataset.GetClassCount());
-
-                model.to(torch.CPU);
-
+                // Przygotowanie loadera
                 var batchLoader =
                     new FoodBatchLoader(dataset);
 
-                // Parametry testowe
-
-                var config = new ExperimentConfig
+                // Konfiguracja eksperymentów
+                var experiments = new List<ExperimentConfig>
                 {
-                    ExperimentName = "resnet50_baseline_cpu",
-                    Architecture = "ResNet50",
-                    Device = "CPU",
+                    // Eksperyment 1 - baseline
+                    new ExperimentConfig
+                    {
+                        ExperimentName = "resnet50_baseline_cpu",
+                        Architecture = "ResNet50",
+                        Device = "CPU",
+                        BatchSize = 1,
+                        ImageSize = 64,
+                        Epochs = 2,
+                        LearningRate = 0.001,
+                        Normalize = false,
+                        Augmentation = false,
+                        Dropout = 0.0,
+                        TransferLearning = false
+                    },
 
-                    BatchSize = 1,
-                    ImageSize = 64,
-                    Epochs = 2,
-
-                    LearningRate = 0.001,
-
-                    Normalize = false,
-                    Augmentation = false,
-                    Dropout = 0.0,
-                    TransferLearning = false
+                    // Eksperyment 2 - normalizacja
+                    new ExperimentConfig
+                    {
+                        ExperimentName = "resnet50_normalization",
+                        Architecture = "ResNet50",
+                        Device = "CPU",
+                        BatchSize = 1,
+                        ImageSize = 64,
+                        Epochs = 2,
+                        LearningRate = 0.001,
+                        Normalize = true,
+                        Augmentation = false,
+                        Dropout = 0.0,
+                        TransferLearning = false
+                    }
                 };
 
+                Console.WriteLine(
+                    "\n---------- LISTA EKSPERYMENTOW ----------"
+                );
 
-                var trainTest = trainingSamples;
+                foreach (var experiment in experiments)
+                {
+                    Console.WriteLine(
+                        $"{experiment.ExperimentName} | " +
+                        $"{experiment.Architecture} | " +
+                        $"{experiment.Device} | " +
+                        $"Batch: {experiment.BatchSize} | " +
+                        $"Image: {experiment.ImageSize}"
+                    );
+                }
 
-                var validationTest = validationSamples;
-
-                Console.WriteLine("\n---------- KONFIGURACJA ----------");
-
-                Console.WriteLine($"Model: {config.Architecture}");
-                Console.WriteLine($"Device: {config.Device}");
-                Console.WriteLine($"Batch size: {config.BatchSize}");
-                Console.WriteLine($"Image size: {config.ImageSize}x{config.ImageSize}");
-                Console.WriteLine($"Epoki: {config.Epochs}");
-                Console.WriteLine($"Learning rate: {config.LearningRate}");
-
-                // Utworzenie trenera
-                var trainer = new ResNetTrainer(
-                    model,
+                // Uruchomienie eksperymentow
+                var runner = new ExperimentRunner(
+                    dataset,
                     batchLoader,
-                    csvPath,
-                    checkpointPath,
-                    config
+                    resultsPath
                 );
 
-                // Uruchomienie treningu
-                trainer.Train(
-                    trainTest,
-                    validationTest,
-                    config.Epochs,
-                    config.ExperimentName
-                );
+                runner.RunAll(experiments);
 
-                Console.WriteLine("---------- TEST ZAKONCZONY! ----------");
-                Console.WriteLine($"\nRaport zapisany w: {csvPath}");
+                Console.WriteLine(
+                    "\n---------- WSZYSTKIE EKSPERYMENTY ZAKONCZONE ----------"
+                );
             }
             catch (Exception ex)
             {

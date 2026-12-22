@@ -332,7 +332,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 );
             }
 
-            Console.WriteLine("\n========== TRAINING ==========");
+            Console.WriteLine("\n---------- TRAINING ----------");
 
             Stopwatch totalStopwatch =
                 Stopwatch.StartNew();
@@ -349,7 +349,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 }
 
                 Console.WriteLine(
-                    $"\n========== EPOKA {epoch}/{epochs} =========="
+                    $"\n---------- EPOKA {epoch}/{epochs} ----------"
                 );
 
                 Stopwatch epochStopwatch =
@@ -379,7 +379,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     epochStopwatch.Elapsed.TotalSeconds;
 
                 Console.WriteLine(
-                    "\n========== WYNIKI EPOKI =========="
+                    "\n---------- WYNIKI EPOKI ----------"
                 );
 
                 Console.WriteLine(
@@ -431,7 +431,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             totalStopwatch.Stop();
 
             Console.WriteLine(
-                "\n========== KONIEC TRENINGU =========="
+                "\n---------- KONIEC TRENINGU ----------"
             );
 
             Console.WriteLine(
