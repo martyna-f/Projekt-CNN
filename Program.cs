@@ -1,6 +1,7 @@
 ﻿    namespace Projekt___testowanie_i_optymalizacja
 {
     using Projekt___testowanie_i_optymalizacja.Data;
+    using Projekt___testowanie_i_optymalizacja.Models;
     using TorchSharp;
 
     internal class Program
@@ -59,6 +60,24 @@
                 Console.WriteLine("\nBLAD:");
                 Console.WriteLine(ex);
             }
+
+            Console.WriteLine("\n========== RESNET50 TEST ==========");
+
+            using var model = new ResNet50(numClasses: 11);
+
+            model.to(torch.CPU);
+
+            using var testInput = torch.rand(
+                new long[] { 2, 3, 224, 224 }
+            );
+
+            using var prediction = model.forward(testInput);
+
+            Console.WriteLine("Architektura: ResNet50");
+            Console.WriteLine($"Wejscie: {testInput}");
+            Console.WriteLine($"Wyjscie: {prediction}");
+
+            Console.WriteLine("ResNet50 dziala poprawnie!");
 
             Console.WriteLine("\nNacisnij dowolny klawisz...");
             Console.ReadKey();
