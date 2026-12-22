@@ -10,6 +10,7 @@ obj/
 
 # Dataset
 dataset/
+Dataset/
 
 # Trained models
 *.pt
