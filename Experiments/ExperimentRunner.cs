@@ -116,20 +116,33 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
             using var model =
                 new ResNet50(dataset.GetClassCount());
 
+            
+
             model.to(torch.CPU);
 
             // Ścieżki wyników
-            string csvPath = Path.Combine(
+            // Osobny folder dla każdego eksperymentu
+            string experimentPath = Path.Combine(
                 resultsPath,
+                config.ExperimentName
+            );
+
+            Directory.CreateDirectory(experimentPath);
+
+            // Plik wyników
+            string csvPath = Path.Combine(
+                experimentPath,
                 "training_epochs.csv"
             );
 
+            // Folder checkpointów
             string checkpointPath = Path.Combine(
-                resultsPath,
+                experimentPath,
                 "checkpoints"
             );
 
             Directory.CreateDirectory(checkpointPath);
+
 
             // Utworzenie trenera
             var trainer = new ResNetTrainer(

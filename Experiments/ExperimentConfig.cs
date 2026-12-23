@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.IO;
 
 namespace Projekt___testowanie_i_optymalizacja.Experiments
 {
@@ -84,6 +85,12 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
             {
                 throw new ArgumentException(
                     "Nieobsługiwane urządzenie. Wybierz CPU lub GPU.");
+            }
+
+            if (ExperimentName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                throw new ArgumentException(
+                    "Nieprawidłowa nazwa eksperymentu.");
             }
         }
     }

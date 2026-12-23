@@ -18,7 +18,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
     {
         private readonly ResNet50 model;
         private readonly FoodBatchLoader batchLoader;
-        private readonly torch.optim.Optimizer optimizer;
+        private readonly TorchSharp.Modules.Adam optimizer;
         private readonly Loss<torch.Tensor, torch.Tensor, torch.Tensor> criterion;
 
         private readonly ExperimentConfig config;
@@ -53,6 +53,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 model.parameters(),
                 lr: config.LearningRate
             );
+
+            
 
             criterion = CrossEntropyLoss();
 
@@ -93,20 +95,71 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         {
             string finalPath = Path.Combine(
                 checkpointPath,
-                $"{config.ExperimentName}_epoch_{epoch:D2}.dat"
+                $"epoch_{epoch:D4}"
             );
 
             string tempPath = finalPath + ".tmp";
 
             try
             {
-                model.save(tempPath);
+                if (Directory.Exists(tempPath))
+                {
+                    Directory.Delete(tempPath, true);
+                }
 
-                File.Move(
-                    tempPath,
-                    finalPath,
-                    true
+                Directory.CreateDirectory(tempPath);
+
+                // Zapis wag ResNet50
+                model.save(
+                    Path.Combine(tempPath, "model.dat")
                 );
+
+                // Zapis stanu optymalizatora Adam
+                optimizer.save_state_dict(
+                    Path.Combine(tempPath, "optimizer.dat")
+                );
+
+                // Zapis metadanych
+                var metadata = new CheckpointMetadata
+                {
+                    Epoch = epoch,
+                    ExperimentName = config.ExperimentName,
+                    Architecture = config.Architecture,
+                    BatchSize = config.BatchSize,
+                    ImageSize = config.ImageSize,
+                    LearningRate = config.LearningRate,
+                    Normalize = config.Normalize,
+                    Augmentation = config.Augmentation,
+                    Dropout = config.Dropout,
+                    Seed = config.Seed
+                };
+
+                string json = System.Text.Json.JsonSerializer.Serialize(
+                    metadata,
+                    new System.Text.Json.JsonSerializerOptions
+                    {
+                        WriteIndented = true
+                    }
+                );
+
+                File.WriteAllText(
+                    Path.Combine(tempPath, "metadata.json"),
+                    json
+                );
+
+                // Znacznik kompletnego zapisu
+                File.WriteAllText(
+                    Path.Combine(tempPath, "complete.done"),
+                    "OK"
+                );
+
+                // Przeniesienie kompletnego checkpointu
+                if (Directory.Exists(finalPath))
+                {
+                    Directory.Delete(finalPath, true);
+                }
+
+                Directory.Move(tempPath, finalPath);
 
                 Console.WriteLine(
                     $"Checkpoint zapisany: {finalPath}"
@@ -118,13 +171,136 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     $"BLAD ZAPISU CHECKPOINTU: {ex.Message}"
                 );
 
-                if (File.Exists(tempPath))
+                if (Directory.Exists(tempPath))
                 {
-                    File.Delete(tempPath);
+                    Directory.Delete(tempPath, true);
                 }
 
                 throw;
             }
+        }
+
+        private int LoadLatestCheckpoint()
+        {
+            if (!Directory.Exists(checkpointPath))
+                return 0;
+
+            var checkpointDirectories = Directory.GetDirectories(
+                checkpointPath,
+                "epoch_*"
+            );
+
+            var validCheckpoints = new List<(
+                string Path,
+                CheckpointMetadata Metadata
+            )>();
+
+            foreach (string directory in checkpointDirectories)
+            {
+                string metadataPath = Path.Combine(
+                    directory,
+                    "metadata.json"
+                );
+
+                string completePath = Path.Combine(
+                    directory,
+                    "complete.done"
+                );
+
+                string modelPath = Path.Combine(
+                    directory,
+                    "model.dat"
+                );
+
+                string optimizerPath = Path.Combine(
+                    directory,
+                    "optimizer.dat"
+                );
+
+                if (!File.Exists(metadataPath) ||
+                    !File.Exists(completePath) ||
+                    !File.Exists(modelPath) ||
+                    !File.Exists(optimizerPath))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    string json = File.ReadAllText(metadataPath);
+
+                    var metadata =
+                        System.Text.Json.JsonSerializer
+                            .Deserialize<CheckpointMetadata>(json);
+
+                    if (metadata != null)
+                    {
+                        validCheckpoints.Add((directory, metadata));
+                    }
+                }
+                catch
+                {
+                    Console.WriteLine(
+                        $"Pominięto uszkodzony checkpoint: {directory}"
+                    );
+                }
+            }
+
+            if (validCheckpoints.Count == 0)
+            {
+                Console.WriteLine(
+                    "Nie znaleziono kompletnego checkpointu. Nowy trening."
+                );
+
+                return 0;
+            }
+
+            var latest = validCheckpoints
+                .OrderByDescending(x => x.Metadata.Epoch)
+                .First();
+
+            var saved = latest.Metadata;
+
+            // Sprawdzenie zgodności konfiguracji
+            bool compatible =
+                saved.ExperimentName == config.ExperimentName &&
+                saved.Architecture == config.Architecture &&
+                saved.BatchSize == config.BatchSize &&
+                saved.ImageSize == config.ImageSize &&
+                saved.LearningRate == config.LearningRate &&
+                saved.Normalize == config.Normalize &&
+                saved.Augmentation == config.Augmentation &&
+                saved.Dropout == config.Dropout &&
+                saved.Seed == config.Seed;
+
+            if (!compatible)
+            {
+                throw new InvalidOperationException(
+                    "Konfiguracja eksperymentu nie zgadza się " +
+                    "z konfiguracją zapisaną w checkpointcie. " +
+                    "Użyj osobnego ExperimentName dla nowego eksperymentu."
+                );
+            }
+
+            Console.WriteLine(
+                $"\nWczytywanie checkpointu: {latest.Path}"
+            );
+
+            // Wczytanie wag modelu
+            model.load(
+                Path.Combine(latest.Path, "model.dat")
+            );
+
+            // Wczytanie stanu optymalizatora
+            optimizer.load_state_dict(
+                Path.Combine(latest.Path, "optimizer.dat")
+            );
+
+            Console.WriteLine(
+                $"Przywrócono model i Adam. Ostatnia epoka: {saved.Epoch}"
+            );
+
+            return saved.Epoch;
         }
 
         // mieszanie danych
@@ -350,12 +526,25 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 );
             }
 
+            // Wznowienie treningu
+            int lastCompletedEpoch = LoadLatestCheckpoint();
+
+            Console.WriteLine(
+                $"Ostatnia zakończona epoka: {lastCompletedEpoch}"
+            );
+
+            Console.WriteLine(
+                $"Docelowa liczba epok: {epochs}"
+            );
+
             Console.WriteLine("\n---------- TRAINING ----------");
 
             Stopwatch totalStopwatch =
                 Stopwatch.StartNew();
 
-            for (int epoch = 1; epoch <= epochs; epoch++)
+            for (int epoch = lastCompletedEpoch + 1;
+                    epoch <= epochs;
+                    epoch++)
             {
                 if (stopRequested)
                 {
