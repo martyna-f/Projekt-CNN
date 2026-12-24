@@ -24,7 +24,7 @@ namespace Projekt___testowanie_i_optymalizacja.Data
             0.229f, 0.224f, 0.225f
         };
 
-        private static readonly Random random = new Random(42);
+        private static readonly Random random = new Random();
 
         private static readonly object randomLock = new object();
 

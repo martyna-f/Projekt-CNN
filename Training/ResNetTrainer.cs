@@ -356,7 +356,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     startIndex,
                     config.BatchSize,
                     config.ImageSize,
-                    normalize: config.Normalize
+                    normalize: config.Normalize,
+                    augmentation: config.Augmentation
                 );
 
                 using var images = batch.Images;

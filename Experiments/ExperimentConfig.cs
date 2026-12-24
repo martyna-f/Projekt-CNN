@@ -19,7 +19,7 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
 
         public int ImageSize { get; set; } = 96;
 
-        public int Epochs { get; set; } = 2;
+        public int Epochs { get; set; } = 4;
 
         public double LearningRate { get; set; } = 0.001;
 

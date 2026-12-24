@@ -46,7 +46,7 @@
                         Device = "CPU",
                         BatchSize = 1,
                         ImageSize = 64,
-                        Epochs = 2,
+                        Epochs = 4,
                         LearningRate = 0.001,
                         Normalize = false,
                         Augmentation = false,
@@ -62,12 +62,28 @@
                         Device = "CPU",
                         BatchSize = 1,
                         ImageSize = 64,
-                        Epochs = 2,
+                        Epochs = 4,
                         LearningRate = 0.001,
                         Normalize = true,
                         Augmentation = false,
                         Dropout = 0.0,
                         TransferLearning = false
+                    },
+
+                    // Eksperyment 3 - augmentacja
+                    new ExperimentConfig
+                    {
+                        ExperimentName = "resnet50_augmentation",
+                        Architecture = "ResNet50",
+                        Device = "CPU",
+                        BatchSize = 1,
+                        ImageSize = 64,
+                        Epochs = 4,
+                        LearningRate = 0.001,
+                        Normalize = false,
+                        Augmentation = true,
+                        Dropout = 0.0,
+                        Seed = 42
                     }
                 };
 
