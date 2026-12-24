@@ -113,10 +113,12 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
             torch.manual_seed(config.Seed);
 
             // Utworzenie modelu
-            using var model =
-                new ResNet50(dataset.GetClassCount());
+            using var model = new ResNet50(
+                dataset.GetClassCount(),
+                config.Dropout
+            );
 
-            
+
 
             model.to(torch.CPU);
 

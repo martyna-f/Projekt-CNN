@@ -84,7 +84,40 @@
                         Augmentation = true,
                         Dropout = 0.0,
                         Seed = 42
+                    },
+
+                    // Eksperyment 4 - bez Dropout
+                    new ExperimentConfig
+                    {
+                        ExperimentName = "resnet50_dropout_0",
+                        Architecture = "ResNet50",
+                        Device = "CPU",
+                        BatchSize = 4,
+                        ImageSize = 96,
+                        Epochs = 4,
+                        LearningRate = 0.001,
+                        Normalize = true,
+                        Augmentation = false,
+                        Dropout = 0.0,
+                        Seed = 42
+                    },
+
+                    // Eksperyment 5 - Dropout 0.3
+                    new ExperimentConfig
+                    {
+                        ExperimentName = "resnet50_dropout_03",
+                        Architecture = "ResNet50",
+                        Device = "CPU",
+                        BatchSize = 4,
+                        ImageSize = 96,
+                        Epochs = 4,
+                        LearningRate = 0.001,
+                        Normalize = true,
+                        Augmentation = false,
+                        Dropout = 0.3,
+                        Seed = 42
                     }
+
                 };
 
                 Console.WriteLine(

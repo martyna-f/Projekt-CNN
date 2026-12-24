@@ -16,13 +16,20 @@ namespace Projekt___testowanie_i_optymalizacja.Models
 
         private int inChannels = 64;
 
-        public ResNet50(int numClasses = 11)
-            : base("ResNet50")
+        public ResNet50(
+            int numClasses = 11,
+            double dropout = 0.0
+        ) : base("ResNet50")
         {
+            if (dropout < 0 || dropout >= 1)
+                throw new ArgumentException(
+                    "Dropout musi być z zakresu [0, 1)."
+                );
+
             var modules =
                 new List<(string, Module<Tensor, Tensor>)>();
 
-            // Warstwa poczatkowa
+            // Warstwa początkowa
             modules.Add(("conv1", Conv2d(
                 3, 64, 7,
                 stride: 2,
@@ -45,13 +52,31 @@ namespace Projekt___testowanie_i_optymalizacja.Models
 
             features = Sequential(modules);
 
-            // Klasyfikator
-            classifier = Sequential(
-                ("avgpool", AdaptiveAvgPool2d(
-                    new long[] { 1, 1 })),
-                ("flatten", Flatten()),
-                ("fc", Linear(512 * 4, numClasses))
-            );
+            // Klasyfikator z opcjonalnym Dropout
+            var classifierModules =
+                new List<(string, Module<Tensor, Tensor>)>();
+
+            classifierModules.Add((
+                "avgpool",
+                AdaptiveAvgPool2d(new long[] { 1, 1 })
+            ));
+
+            classifierModules.Add(("flatten", Flatten()));
+
+            if (dropout > 0)
+            {
+                classifierModules.Add((
+                    "dropout",
+                    Dropout(dropout)
+                ));
+            }
+
+            classifierModules.Add((
+                "fc",
+                Linear(512 * 4, numClasses)
+            ));
+
+            classifier = Sequential(classifierModules);
 
             RegisterComponents();
         }
@@ -92,7 +117,6 @@ namespace Projekt___testowanie_i_optymalizacja.Models
             using var scope = NewDisposeScope();
 
             var x = features.forward(input);
-
             var output = classifier.forward(x);
 
             return scope.MoveToOuter(output);
