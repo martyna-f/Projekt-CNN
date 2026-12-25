@@ -82,9 +82,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             if (!File.Exists(csvPath) ||
                 new FileInfo(csvPath).Length == 0)
             {
-                File.WriteAllText(
-                    csvPath,
-                    "experiment,architecture,device,epoch,batch_size,image_size,learning_rate,train_loss,train_accuracy,val_loss,val_accuracy,epoch_seconds"
+                File.WriteAllText(csvPath,
+                    "experiment,architecture,device,epoch,batch_size,image_size,learning_rate,train_loss,train_accuracy,val_loss,val_accuracy,train_seconds,val_seconds,epoch_seconds"
                     + Environment.NewLine
                 );
             }
@@ -320,13 +319,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         private (double Loss, double Accuracy) TrainEpoch(
             List<FoodSample> samples)
         {
-
             if (samples == null || samples.Count == 0)
-            {
-                throw new ArgumentException(
-                    "Zbiór treningowy jest pusty."
-                );
-            }
+                throw new ArgumentException("Zbiór treningowy jest pusty.");
 
             model.train();
 
@@ -338,9 +332,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 (double)samples.Count / config.BatchSize
             );
 
-            for (int batchIndex = 0;
-                 batchIndex < batchCount;
-                 batchIndex++)
+            for (int batchIndex = 0; batchIndex < batchCount; batchIndex++)
             {
                 using var scope = torch.NewDisposeScope();
 
@@ -365,27 +357,20 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
                 optimizer.zero_grad();
 
-                using var predictions =
-                    model.forward(images);
+                using var predictions = model.forward(images);
 
-                using var loss =
-                    criterion.call(predictions, labels);
+                using var loss = criterion.call(predictions, labels);
 
                 loss.backward();
 
                 optimizer.step();
 
-                totalLoss +=
-                    loss.ToSingle() * currentBatchSize;
+                totalLoss += loss.ToSingle() * currentBatchSize;
 
-                using var predictedLabels =
-                    predictions.argmax(1);
-
-                using var correct =
-                    predictedLabels.eq(labels);
+                using var predictedLabels = predictions.argmax(1);
+                using var correct = predictedLabels.eq(labels);
 
                 totalCorrect += correct.sum().ToInt32();
-
                 totalSamples += currentBatchSize;
 
                 if ((batchIndex + 1) % 50 == 0 ||
@@ -488,8 +473,11 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             double trainAccuracy,
             double valLoss,
             double valAccuracy,
-            double seconds)
+            double trainSeconds,
+            double valSeconds)
         {
+            double epochSeconds = trainSeconds + valSeconds;
+
             string line = string.Join(",",
                 experiment,
                 config.Architecture,
@@ -502,7 +490,9 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 trainAccuracy.ToString("F2", CultureInfo.InvariantCulture),
                 valLoss.ToString("F4", CultureInfo.InvariantCulture),
                 valAccuracy.ToString("F2", CultureInfo.InvariantCulture),
-                seconds.ToString("F2", CultureInfo.InvariantCulture)
+                trainSeconds.ToString("F2", CultureInfo.InvariantCulture),
+                valSeconds.ToString("F2", CultureInfo.InvariantCulture),
+                epochSeconds.ToString("F2", CultureInfo.InvariantCulture)
             );
 
             File.AppendAllText(
@@ -531,7 +521,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             int lastCompletedEpoch = LoadLatestCheckpoint();
 
             Console.WriteLine(
-                $"Ostatnia zakończona epoka: {lastCompletedEpoch}"
+                $"Ostatnia zakonczona epoka: {lastCompletedEpoch}"
             );
 
             Console.WriteLine(
@@ -540,19 +530,17 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
             Console.WriteLine("\n---------- TRAINING ----------");
 
-            Stopwatch totalStopwatch =
-                Stopwatch.StartNew();
+            Stopwatch totalStopwatch = Stopwatch.StartNew();
+
+            double bestAccuracy = 0;
 
             for (int epoch = lastCompletedEpoch + 1;
-                    epoch <= epochs;
-                    epoch++)
+                 epoch <= epochs;
+                 epoch++)
             {
                 if (stopRequested)
                 {
-                    Console.WriteLine(
-                        "Trening zatrzymany."
-                    );
-
+                    Console.WriteLine("Trening zatrzymany.");
                     break;
                 }
 
@@ -560,32 +548,37 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     $"\n---------- EPOKA {epoch}/{epochs} ----------"
                 );
 
-                Stopwatch epochStopwatch =
-                    Stopwatch.StartNew();
-
                 Shuffle(trainingSamples);
 
-                TrainEpoch(trainingSamples);
+                // trening
+                Stopwatch trainStopwatch = Stopwatch.StartNew();
 
-                Console.WriteLine(
-                    "\nObliczanie Training Accuracy..."
-                );
+                var trainMetrics = TrainEpoch(trainingSamples);
 
-                var trainMetrics =
-                    Evaluate(trainingSamples);
+                trainStopwatch.Stop();
 
-                Console.WriteLine(
-                    "\nRozpoczynam walidacje..."
-                );
+                double trainSeconds =
+                    trainStopwatch.Elapsed.TotalSeconds;
 
-                var valMetrics =
-                    Evaluate(validationSamples);
+                // walidacja
+                Stopwatch validationStopwatch = Stopwatch.StartNew();
 
-                epochStopwatch.Stop();
+                var valMetrics = Evaluate(validationSamples);
 
-                double seconds =
-                    epochStopwatch.Elapsed.TotalSeconds;
+                validationStopwatch.Stop();
 
+                double valSeconds =
+                    validationStopwatch.Elapsed.TotalSeconds;
+
+                double epochSeconds = trainSeconds + valSeconds;
+
+                // naj dokladnosc
+                if (valMetrics.Accuracy > bestAccuracy)
+                {
+                    bestAccuracy = valMetrics.Accuracy;
+                }
+
+                // wyniki
                 Console.WriteLine(
                     "\n---------- WYNIKI EPOKI ----------"
                 );
@@ -607,9 +600,22 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 );
 
                 Console.WriteLine(
-                    $"Czas epoki: {seconds:F2} s"
+                    $"Training Time: {trainSeconds:F2} s"
                 );
 
+                Console.WriteLine(
+                    $"Validation Time: {valSeconds:F2} s"
+                );
+
+                Console.WriteLine(
+                    $"Czas epoki: {epochSeconds:F2} s"
+                );
+
+                Console.WriteLine(
+                    $"Najlepsza Validation Accuracy: {bestAccuracy:F2}%"
+                );
+
+                // zapis wynikow
                 SaveResults(
                     experimentName,
                     epoch,
@@ -617,9 +623,11 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     trainMetrics.Accuracy,
                     valMetrics.Loss,
                     valMetrics.Accuracy,
-                    seconds
+                    trainSeconds,
+                    valSeconds
                 );
 
+                // checkpoint
                 SaveCheckpoint(epoch);
 
                 Console.WriteLine(
@@ -629,7 +637,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 if (stopRequested)
                 {
                     Console.WriteLine(
-                        "Trening zatrzymany bezpiecznie po zakonczeniu epoki."
+                        "Trening zatrzymany po zakonczeniu epoki."
                     );
 
                     break;
@@ -644,6 +652,10 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
             Console.WriteLine(
                 $"Calkowity czas: {totalStopwatch.Elapsed.TotalMinutes:F2} min"
+            );
+
+            Console.WriteLine(
+                $"Najlepsza Validation Accuracy: {bestAccuracy:F2}%"
             );
         }
     }
