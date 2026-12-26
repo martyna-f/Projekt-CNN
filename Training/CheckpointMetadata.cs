@@ -20,6 +20,12 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
         public double LearningRate { get; set; }
 
+        public string Optimizer { get; set; } = "Adam";
+
+        public double Momentum { get; set; } = 0.9;
+
+        public double WeightDecay { get; set; } = 0.0001;
+
         public bool Normalize { get; set; }
 
         public bool Augmentation { get; set; }
@@ -27,5 +33,9 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         public double Dropout { get; set; }
 
         public int Seed { get; set; }
+
+        public string DataVersion { get; set; } = "v1";
+
+        public double ValidationAccuracy { get; set; }
     }
 }

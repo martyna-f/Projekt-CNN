@@ -33,24 +33,21 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
         {
             config.Validate();
 
-            // Sprawdzenie obsługiwanej architektury
             if (!config.Architecture.Equals(
                 "ResNet50",
                 StringComparison.OrdinalIgnoreCase))
             {
                 throw new NotSupportedException(
-                    $"Architektura {config.Architecture} nie jest jeszcze obsługiwana."
+                    $"Architektura {config.Architecture} nie jest obsługiwana."
                 );
             }
 
-            // Na obecnym etapie obsługujemy CPU
             if (!config.Device.Equals(
                 "CPU",
                 StringComparison.OrdinalIgnoreCase))
             {
                 throw new NotSupportedException(
-                    "GPU nie jest jeszcze skonfigurowane. " +
-                    "Aktualnie dostępny jest CPU."
+                    "Aktualnie dostępny jest tylko CPU."
                 );
             }
 
@@ -58,35 +55,18 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
                 $"\n---------- EKSPERYMENT: {config.ExperimentName} ----------"
             );
 
-            Console.WriteLine(
-                $"Architektura: {config.Architecture}"
-            );
+            Console.WriteLine($"Architektura: {config.Architecture}");
+            Console.WriteLine($"Urządzenie: {config.Device}");
+            Console.WriteLine($"Optymalizator: {config.Optimizer}");
+            Console.WriteLine($"Learning Rate: {config.LearningRate}");
+            Console.WriteLine($"Momentum: {config.Momentum}");
+            Console.WriteLine($"Weight Decay: {config.WeightDecay}");
+            Console.WriteLine($"Batch Size: {config.BatchSize}");
+            Console.WriteLine($"Image Size: {config.ImageSize}");
+            Console.WriteLine($"Epochs: {config.Epochs}");
+            Console.WriteLine($"Data Version: {config.DataVersion}");
+            Console.WriteLine($"Seed: {config.Seed}");
 
-            Console.WriteLine(
-                $"Urządzenie: {config.Device}"
-            );
-
-            Console.WriteLine(
-                $"Batch Size: {config.BatchSize}"
-            );
-
-            Console.WriteLine(
-                $"Image Size: {config.ImageSize}"
-            );
-
-            Console.WriteLine(
-                $"Epochs: {config.Epochs}"
-            );
-
-            Console.WriteLine(
-                $"Learning Rate: {config.LearningRate}"
-            );
-
-            Console.WriteLine(
-                $"Seed: {config.Seed}"
-            );
-
-            // Wczytanie danych
             var trainingSamples =
                 dataset.LoadSamples("training");
 
@@ -109,21 +89,16 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
                 $"Validation samples: {validationSamples.Count}"
             );
 
-            // Ustawienie ziarna losowości
             torch.manual_seed(config.Seed);
 
-            // Utworzenie modelu
             using var model = new ResNet50(
                 dataset.GetClassCount(),
                 config.Dropout
             );
 
-
-
             model.to(torch.CPU);
 
-            // Ścieżki wyników
-            // Osobny folder dla każdego eksperymentu
+            // Folder eksperymentu
             string experimentPath = Path.Combine(
                 resultsPath,
                 config.ExperimentName
@@ -131,13 +106,13 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
 
             Directory.CreateDirectory(experimentPath);
 
-            // Plik wyników
+            // CSV
             string csvPath = Path.Combine(
                 experimentPath,
                 "training_epochs.csv"
             );
 
-            // Folder checkpointów
+            // Checkpointy
             string checkpointPath = Path.Combine(
                 experimentPath,
                 "checkpoints"
@@ -145,8 +120,7 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
 
             Directory.CreateDirectory(checkpointPath);
 
-
-            // Utworzenie trenera
+            // Trener
             var trainer = new ResNetTrainer(
                 model,
                 batchLoader,
@@ -155,7 +129,7 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
                 config
             );
 
-            // Uruchomienie treningu
+            // Trening
             trainer.Train(
                 trainingSamples,
                 validationSamples,

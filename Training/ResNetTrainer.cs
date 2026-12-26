@@ -18,7 +18,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
     {
         private readonly ResNet50 model;
         private readonly FoodBatchLoader batchLoader;
-        private readonly TorchSharp.Modules.Adam optimizer;
+        private readonly dynamic optimizer;
         private readonly Loss<torch.Tensor, torch.Tensor, torch.Tensor> criterion;
 
         private readonly ExperimentConfig config;
@@ -29,6 +29,9 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         private readonly Random random;
 
         private volatile bool stopRequested = false;
+        private double bestAccuracy = 0.0;
+
+        private readonly string bestModelPath;
 
 
         public ResNetTrainer(
@@ -42,6 +45,10 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             this.batchLoader = batchLoader;
             this.csvPath = csvPath;
             this.checkpointPath = checkpointPath;
+            bestModelPath = Path.Combine(
+                Path.GetDirectoryName(checkpointPath)!,
+                "best_model.dat"
+            );
             this.config = config;
             this.config.Validate();
 
@@ -49,12 +56,33 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
             Directory.CreateDirectory(checkpointPath);
 
-            optimizer = torch.optim.Adam(
-                model.parameters(),
-                lr: config.LearningRate
-            );
+            if (config.Optimizer.Equals("Adam", StringComparison.OrdinalIgnoreCase))
+            {
+                optimizer = torch.optim.Adam(
+                    model.parameters(),
+                    lr: config.LearningRate,
+                    weight_decay: config.WeightDecay
+                );
+            }
+            else if (config.Optimizer.Equals(
+                "SGD",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                optimizer = torch.optim.SGD(
+                    model.parameters(),
+                    learningRate: config.LearningRate,
+                    momentum: config.Momentum,
+                    weight_decay: config.WeightDecay
+                );
+            }
+            else
+            {
+                throw new NotSupportedException(
+                    $"Nieobsługiwany optymalizator: {config.Optimizer}"
+                );
+            }
 
-            
+
 
             criterion = CrossEntropyLoss();
 
@@ -82,16 +110,19 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             if (!File.Exists(csvPath) ||
                 new FileInfo(csvPath).Length == 0)
             {
-                File.WriteAllText(csvPath,
-                    "experiment,architecture,device,epoch,batch_size,image_size,learning_rate,train_loss,train_accuracy,val_loss,val_accuracy,train_seconds,val_seconds,epoch_seconds"
+                File.WriteAllText(
+                    csvPath,
+                    "experiment,architecture,device,optimizer,momentum,weight_decay,epoch,batch_size,image_size,learning_rate,train_loss,train_accuracy,val_loss,val_accuracy,train_seconds,val_seconds,epoch_seconds"
                     + Environment.NewLine
                 );
             }
         }
 
         // checkpointy
-        private void SaveCheckpoint(int epoch)
+        private void SaveCheckpoint(int epoch, double validationAccuracy)
         {
+
+
             string finalPath = Path.Combine(
                 checkpointPath,
                 $"epoch_{epoch:D4}"
@@ -113,10 +144,6 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     Path.Combine(tempPath, "model.dat")
                 );
 
-                // Zapis stanu optymalizatora Adam
-                optimizer.save_state_dict(
-                    Path.Combine(tempPath, "optimizer.dat")
-                );
 
                 // Zapis metadanych
                 var metadata = new CheckpointMetadata
@@ -127,10 +154,17 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     BatchSize = config.BatchSize,
                     ImageSize = config.ImageSize,
                     LearningRate = config.LearningRate,
+
+                    Optimizer = config.Optimizer,
+                    Momentum = config.Momentum,
+                    WeightDecay = config.WeightDecay,
+
                     Normalize = config.Normalize,
                     Augmentation = config.Augmentation,
                     Dropout = config.Dropout,
-                    Seed = config.Seed
+                    Seed = config.Seed,
+                    ValidationAccuracy = validationAccuracy,
+                    DataVersion = config.DataVersion
                 };
 
                 string json = System.Text.Json.JsonSerializer.Serialize(
@@ -179,8 +213,18 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             }
         }
 
+        private void SaveBestModel()
+        {
+            model.save(bestModelPath);
+
+            Console.WriteLine(
+                $"Zapisano najlepszy model: {bestModelPath}"
+            );
+        }
+
         private int LoadLatestCheckpoint()
         {
+
             if (!Directory.Exists(checkpointPath))
                 return 0;
 
@@ -211,15 +255,10 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     "model.dat"
                 );
 
-                string optimizerPath = Path.Combine(
-                    directory,
-                    "optimizer.dat"
-                );
 
                 if (!File.Exists(metadataPath) ||
                     !File.Exists(completePath) ||
-                    !File.Exists(modelPath) ||
-                    !File.Exists(optimizerPath))
+                    !File.Exists(modelPath))
                 {
                     continue;
                 }
@@ -260,8 +299,12 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
             var saved = latest.Metadata;
 
+
             // Sprawdzenie zgodności konfiguracji
             bool compatible =
+                saved.Optimizer == config.Optimizer &&
+                saved.Momentum == config.Momentum &&
+                saved.WeightDecay == config.WeightDecay &&
                 saved.ExperimentName == config.ExperimentName &&
                 saved.Architecture == config.Architecture &&
                 saved.BatchSize == config.BatchSize &&
@@ -270,7 +313,8 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 saved.Normalize == config.Normalize &&
                 saved.Augmentation == config.Augmentation &&
                 saved.Dropout == config.Dropout &&
-                saved.Seed == config.Seed;
+                saved.Seed == config.Seed &&
+                saved.DataVersion == config.DataVersion;
 
             if (!compatible)
             {
@@ -290,16 +334,37 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 Path.Combine(latest.Path, "model.dat")
             );
 
-            // Wczytanie stanu optymalizatora
-            optimizer.load_state_dict(
-                Path.Combine(latest.Path, "optimizer.dat")
+
+            bestAccuracy = validCheckpoints.Max(
+                x => x.Metadata.ValidationAccuracy
             );
 
             Console.WriteLine(
-                $"Przywrócono model i Adam. Ostatnia epoka: {saved.Epoch}"
+                $"Przywrócono model. Ostatnia epoka: {saved.Epoch}"
+            );
+
+            Console.WriteLine(
+                $"Najlepsza zapisana Validation Accuracy: {bestAccuracy:F2}%"
             );
 
             return saved.Epoch;
+        }
+
+        public void LoadBestModel()
+        {
+            if (!File.Exists(bestModelPath))
+            {
+                throw new FileNotFoundException(
+                    "Nie znaleziono najlepszego modelu.",
+                    bestModelPath
+                );
+            }
+
+            model.load(bestModelPath);
+
+            Console.WriteLine(
+                "Wczytano najlepszy model."
+            );
         }
 
         // mieszanie danych
@@ -482,6 +547,9 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 experiment,
                 config.Architecture,
                 config.Device,
+                config.Optimizer,
+                config.Momentum.ToString(CultureInfo.InvariantCulture),
+                config.WeightDecay.ToString(CultureInfo.InvariantCulture),
                 epoch.ToString(CultureInfo.InvariantCulture),
                 config.BatchSize.ToString(CultureInfo.InvariantCulture),
                 config.ImageSize.ToString(CultureInfo.InvariantCulture),
@@ -532,116 +600,119 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
             Stopwatch totalStopwatch = Stopwatch.StartNew();
 
-            double bestAccuracy = 0;
-
             for (int epoch = lastCompletedEpoch + 1;
                  epoch <= epochs;
                  epoch++)
             {
-                if (stopRequested)
                 {
-                    Console.WriteLine("Trening zatrzymany.");
-                    break;
-                }
+                    if (stopRequested)
+                    {
+                        Console.WriteLine("Trening zatrzymany.");
+                        break;
+                    }
 
-                Console.WriteLine(
-                    $"\n---------- EPOKA {epoch}/{epochs} ----------"
-                );
-
-                Shuffle(trainingSamples);
-
-                // trening
-                Stopwatch trainStopwatch = Stopwatch.StartNew();
-
-                var trainMetrics = TrainEpoch(trainingSamples);
-
-                trainStopwatch.Stop();
-
-                double trainSeconds =
-                    trainStopwatch.Elapsed.TotalSeconds;
-
-                // walidacja
-                Stopwatch validationStopwatch = Stopwatch.StartNew();
-
-                var valMetrics = Evaluate(validationSamples);
-
-                validationStopwatch.Stop();
-
-                double valSeconds =
-                    validationStopwatch.Elapsed.TotalSeconds;
-
-                double epochSeconds = trainSeconds + valSeconds;
-
-                // naj dokladnosc
-                if (valMetrics.Accuracy > bestAccuracy)
-                {
-                    bestAccuracy = valMetrics.Accuracy;
-                }
-
-                // wyniki
-                Console.WriteLine(
-                    "\n---------- WYNIKI EPOKI ----------"
-                );
-
-                Console.WriteLine(
-                    $"Training Loss: {trainMetrics.Loss:F4}"
-                );
-
-                Console.WriteLine(
-                    $"Training Accuracy: {trainMetrics.Accuracy:F2}%"
-                );
-
-                Console.WriteLine(
-                    $"Validation Loss: {valMetrics.Loss:F4}"
-                );
-
-                Console.WriteLine(
-                    $"Validation Accuracy: {valMetrics.Accuracy:F2}%"
-                );
-
-                Console.WriteLine(
-                    $"Training Time: {trainSeconds:F2} s"
-                );
-
-                Console.WriteLine(
-                    $"Validation Time: {valSeconds:F2} s"
-                );
-
-                Console.WriteLine(
-                    $"Czas epoki: {epochSeconds:F2} s"
-                );
-
-                Console.WriteLine(
-                    $"Najlepsza Validation Accuracy: {bestAccuracy:F2}%"
-                );
-
-                // zapis wynikow
-                SaveResults(
-                    experimentName,
-                    epoch,
-                    trainMetrics.Loss,
-                    trainMetrics.Accuracy,
-                    valMetrics.Loss,
-                    valMetrics.Accuracy,
-                    trainSeconds,
-                    valSeconds
-                );
-
-                // checkpoint
-                SaveCheckpoint(epoch);
-
-                Console.WriteLine(
-                    "Wyniki zapisane do CSV."
-                );
-
-                if (stopRequested)
-                {
                     Console.WriteLine(
-                        "Trening zatrzymany po zakonczeniu epoki."
+                        $"\n---------- EPOKA {epoch}/{epochs} ----------"
                     );
 
-                    break;
+                    Shuffle(trainingSamples);
+
+                    // trening
+                    Stopwatch trainStopwatch = Stopwatch.StartNew();
+
+                    var trainMetrics = TrainEpoch(trainingSamples);
+
+                    trainStopwatch.Stop();
+
+                    double trainSeconds =
+                        trainStopwatch.Elapsed.TotalSeconds;
+
+                    // walidacja
+                    Stopwatch validationStopwatch = Stopwatch.StartNew();
+
+                    var valMetrics = Evaluate(validationSamples);
+
+                    validationStopwatch.Stop();
+
+                    double valSeconds =
+                        validationStopwatch.Elapsed.TotalSeconds;
+
+                    double epochSeconds = trainSeconds + valSeconds;
+
+                    // naj dokladnosc
+                    if (valMetrics.Accuracy > bestAccuracy)
+                    {
+                        bestAccuracy = valMetrics.Accuracy;
+
+                        SaveBestModel();
+                    }
+
+                    // wyniki
+                    Console.WriteLine(
+                        "\n---------- WYNIKI EPOKI ----------"
+                    );
+
+                    Console.WriteLine(
+                        $"Training Loss: {trainMetrics.Loss:F4}"
+                    );
+
+                    Console.WriteLine(
+                        $"Training Accuracy: {trainMetrics.Accuracy:F2}%"
+                    );
+
+                    Console.WriteLine(
+                        $"Validation Loss: {valMetrics.Loss:F4}"
+                    );
+
+                    Console.WriteLine(
+                        $"Validation Accuracy: {valMetrics.Accuracy:F2}%"
+                    );
+
+                    Console.WriteLine(
+                        $"Training Time: {trainSeconds:F2} s"
+                    );
+
+                    Console.WriteLine(
+                        $"Validation Time: {valSeconds:F2} s"
+                    );
+
+                    Console.WriteLine(
+                        $"Czas epoki: {epochSeconds:F2} s"
+                    );
+
+                    Console.WriteLine(
+                        $"Najlepsza Validation Accuracy: {bestAccuracy:F2}%"
+                    );
+
+                    // zapis wynikow
+                    SaveResults(
+                        experimentName,
+                        epoch,
+                        trainMetrics.Loss,
+                        trainMetrics.Accuracy,
+                        valMetrics.Loss,
+                        valMetrics.Accuracy,
+                        trainSeconds,
+                        valSeconds
+                    );
+
+                    // checkpoint
+                    SaveCheckpoint(epoch, valMetrics.Accuracy);
+
+                    Console.WriteLine(
+                        "Wyniki zapisane do CSV."
+                    );
+
+                    if (stopRequested)
+                    {
+                        Console.WriteLine(
+                            "Trening zatrzymany po zakonczeniu epoki."
+                        );
+
+                        break;
+                    }
                 }
+
             }
 
             totalStopwatch.Stop();
