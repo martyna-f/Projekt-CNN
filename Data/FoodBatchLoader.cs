@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Projekt___testowanie_i_optymalizacja.Training;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -9,14 +10,17 @@ namespace Projekt___testowanie_i_optymalizacja.Data
 {
     public class FoodBatchLoader
     {
+        private int ClassCount => dataset.GetClassCount();
+
         private readonly FoodDataset dataset;
 
         public FoodBatchLoader(FoodDataset dataset)
         {
-            this.dataset = dataset;
+            this.dataset = dataset ??
+                throw new ArgumentNullException(nameof(dataset));
         }
 
-        // Obliczanie liczby partii
+        // Obliczanie liczby batchy
         public int GetBatchCount(string split, int batchSize)
         {
             if (batchSize <= 0)
@@ -29,16 +33,20 @@ namespace Projekt___testowanie_i_optymalizacja.Data
                 (double)sampleCount / batchSize);
         }
 
-        // Wczytywanie partii danych
-
+        // Wczytywanie batcha
         public (torch.Tensor Images, torch.Tensor Labels) LoadBatch(
             List<FoodSample> samples,
             int startIndex,
             int batchSize,
             int imageSize = 224,
             bool normalize = false,
-            bool augmentation = false)
+            bool augmentation = false,
+            SerializableRandom? random = null)
         {
+            if (samples == null || samples.Count == 0)
+                throw new ArgumentException(
+                    "Lista próbek jest pusta.");
+
             if (batchSize <= 0)
                 throw new ArgumentException(
                     "Batch size musi być większy od zera.");
@@ -56,7 +64,6 @@ namespace Projekt___testowanie_i_optymalizacja.Data
                 samples.Count - startIndex);
 
             List<torch.Tensor> imageTensors = new();
-
             long[] labels = new long[count];
 
             try
@@ -65,12 +72,21 @@ namespace Projekt___testowanie_i_optymalizacja.Data
                 {
                     FoodSample sample = samples[startIndex + i];
 
+                    if (sample.Label < 0 ||
+                        sample.Label >= ClassCount)
+                    {
+                        throw new InvalidOperationException(
+                            $"Nieprawidłowa etykieta klasy: {sample.Label}. " +
+                            $"Dozwolony zakres: 0-{ClassCount - 1}.");
+                    }
+
                     var image = ImagePreprocessor.LoadImage(
                         sample.ImagePath,
                         imageSize,
                         imageSize,
                         normalize,
-                        augmentation);
+                        augmentation,
+                        random);
 
                     imageTensors.Add(image);
 
@@ -80,9 +96,17 @@ namespace Projekt___testowanie_i_optymalizacja.Data
                 var images = torch.stack(
                     imageTensors.ToArray(), 0);
 
-                var labelTensor = torch.tensor(labels);
+                try
+                {
+                    var labelTensor = torch.tensor(labels);
 
-                return (images, labelTensor);
+                    return (images, labelTensor);
+                }
+                catch
+                {
+                    images.Dispose();
+                    throw;
+                }
             }
             finally
             {

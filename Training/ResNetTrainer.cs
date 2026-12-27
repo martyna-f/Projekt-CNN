@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Threading;
+using System.Linq;
 using Projekt___testowanie_i_optymalizacja.Data;
 using Projekt___testowanie_i_optymalizacja.Models;
 using Projekt___testowanie_i_optymalizacja.Experiments;
@@ -16,6 +17,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 {
     public class ResNetTrainer
     {
+        private const int ClassCount = 11;
         private readonly ResNet50 model;
         private readonly FoodBatchLoader batchLoader;
         private readonly dynamic optimizer;
@@ -26,12 +28,23 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         private readonly string csvPath;
         private readonly string checkpointPath;
 
-        private readonly Random random;
+        private readonly SerializableRandom random;
 
         private volatile bool stopRequested = false;
         private double bestAccuracy = 0.0;
 
         private readonly string bestModelPath;
+
+        private class EvaluationMetrics
+        {
+            public double Loss { get; set; }
+            public double Accuracy { get; set; }
+            public double Precision { get; set; }
+            public double Recall { get; set; }
+            public double F1Score { get; set; }
+
+            public long[,] ConfusionMatrix { get; set; } = new long[ClassCount, ClassCount];
+        }
 
 
         public ResNetTrainer(
@@ -42,17 +55,20 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             ExperimentConfig config)
         {
             this.model = model;
+            var device = torch.device(config.Device);
+            this.model.to(device);
+
             this.batchLoader = batchLoader;
             this.csvPath = csvPath;
             this.checkpointPath = checkpointPath;
             bestModelPath = Path.Combine(
-                Path.GetDirectoryName(checkpointPath)!,
+                checkpointPath,
                 "best_model.dat"
             );
             this.config = config;
             this.config.Validate();
 
-            random = new Random(config.Seed);
+            random = new SerializableRandom(config.Seed);
 
             Directory.CreateDirectory(checkpointPath);
 
@@ -63,6 +79,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     lr: config.LearningRate,
                     weight_decay: config.WeightDecay
                 );
+
             }
             else if (config.Optimizer.Equals(
                 "SGD",
@@ -82,7 +99,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 );
             }
 
-
+            Console.WriteLine(optimizer.GetType().FullName);
 
             criterion = CrossEntropyLoss();
 
@@ -110,11 +127,10 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             if (!File.Exists(csvPath) ||
                 new FileInfo(csvPath).Length == 0)
             {
-                File.WriteAllText(
-                    csvPath,
-                    "experiment,architecture,device,optimizer,momentum,weight_decay,epoch,batch_size,image_size,learning_rate,train_loss,train_accuracy,val_loss,val_accuracy,train_seconds,val_seconds,epoch_seconds"
+                File.WriteAllText(csvPath,
+                    "experiment,architecture,device,optimizer,momentum,weight_decay,epoch,batch_size,image_size,learning_rate,train_loss,train_accuracy,val_loss,val_accuracy,val_precision,val_recall,val_f1,train_seconds,val_seconds,epoch_seconds"
                     + Environment.NewLine
-                );
+);
             }
         }
 
@@ -149,8 +165,15 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 var metadata = new CheckpointMetadata
                 {
                     Epoch = epoch,
+                    Epochs = config.Epochs,
+
                     ExperimentName = config.ExperimentName,
                     Architecture = config.Architecture,
+
+                    Device = config.Device,
+                    NumClasses = ClassCount,
+                    TransferLearning = config.TransferLearning,
+
                     BatchSize = config.BatchSize,
                     ImageSize = config.ImageSize,
                     LearningRate = config.LearningRate,
@@ -162,9 +185,14 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     Normalize = config.Normalize,
                     Augmentation = config.Augmentation,
                     Dropout = config.Dropout,
+
                     Seed = config.Seed,
+                    RandomState = random.State,
+
                     ValidationAccuracy = validationAccuracy,
-                    DataVersion = config.DataVersion
+                    DataVersion = config.DataVersion,
+
+                    SavedAt = DateTime.UtcNow
                 };
 
                 string json = System.Text.Json.JsonSerializer.Serialize(
@@ -222,9 +250,9 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             );
         }
 
+
         private int LoadLatestCheckpoint()
         {
-
             if (!Directory.Exists(checkpointPath))
                 return 0;
 
@@ -240,21 +268,9 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
             foreach (string directory in checkpointDirectories)
             {
-                string metadataPath = Path.Combine(
-                    directory,
-                    "metadata.json"
-                );
-
-                string completePath = Path.Combine(
-                    directory,
-                    "complete.done"
-                );
-
-                string modelPath = Path.Combine(
-                    directory,
-                    "model.dat"
-                );
-
+                string metadataPath = Path.Combine(directory, "metadata.json");
+                string completePath = Path.Combine(directory, "complete.done");
+                string modelPath = Path.Combine(directory, "model.dat");
 
                 if (!File.Exists(metadataPath) ||
                     !File.Exists(completePath) ||
@@ -272,9 +288,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                             .Deserialize<CheckpointMetadata>(json);
 
                     if (metadata != null)
-                    {
                         validCheckpoints.Add((directory, metadata));
-                    }
                 }
                 catch
                 {
@@ -299,8 +313,14 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
             var saved = latest.Metadata;
 
+            // DIAGNOSTYKA
+            Console.WriteLine("\n---------- CHECKPOINT ----------");
+            Console.WriteLine($"Eksperyment: {saved.ExperimentName}");
+            Console.WriteLine($"Epoka: {saved.Epoch}");
+            Console.WriteLine($"Liczba epok: {saved.Epochs}");
+            Console.WriteLine($"Validation Accuracy: {saved.ValidationAccuracy:F2}%");
+            Console.WriteLine("-------------------------------");
 
-            // Sprawdzenie zgodności konfiguracji
             bool compatible =
                 saved.Optimizer == config.Optimizer &&
                 saved.Momentum == config.Momentum &&
@@ -314,30 +334,70 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 saved.Augmentation == config.Augmentation &&
                 saved.Dropout == config.Dropout &&
                 saved.Seed == config.Seed &&
-                saved.DataVersion == config.DataVersion;
+                saved.DataVersion == config.DataVersion &&
+                saved.TransferLearning == config.TransferLearning &&
+                saved.Device == config.Device &&
+                saved.NumClasses == ClassCount &&
+                (saved.Epochs == 0 || saved.Epochs == config.Epochs);
 
             if (!compatible)
             {
+                Console.WriteLine("\n---------- RÓŻNICE KONFIGURACJI ----------");
+
+                void Check(string name, object savedValue, object currentValue)
+                {
+                    if (!Equals(savedValue, currentValue))
+                    {
+                        Console.WriteLine(
+                            $"{name}: zapisano = {savedValue}, " +
+                            $"aktualnie = {currentValue}"
+                        );
+                    }
+                }
+
+                Check("ExperimentName", saved.ExperimentName, config.ExperimentName);
+                Check("Architecture", saved.Architecture, config.Architecture);
+                Check("Device", saved.Device, config.Device);
+                Check("Optimizer", saved.Optimizer, config.Optimizer);
+                Check("Momentum", saved.Momentum, config.Momentum);
+                Check("WeightDecay", saved.WeightDecay, config.WeightDecay);
+                Check("BatchSize", saved.BatchSize, config.BatchSize);
+                Check("ImageSize", saved.ImageSize, config.ImageSize);
+                Check("LearningRate", saved.LearningRate, config.LearningRate);
+                Check("Epochs", saved.Epochs, config.Epochs);
+                Check("Normalize", saved.Normalize, config.Normalize);
+                Check("Augmentation", saved.Augmentation, config.Augmentation);
+                Check("Dropout", saved.Dropout, config.Dropout);
+                Check("Seed", saved.Seed, config.Seed);
+                Check("DataVersion", saved.DataVersion, config.DataVersion);
+                Check("TransferLearning", saved.TransferLearning, config.TransferLearning);
+                Check("NumClasses", saved.NumClasses, ClassCount);
+
                 throw new InvalidOperationException(
-                    "Konfiguracja eksperymentu nie zgadza się " +
-                    "z konfiguracją zapisaną w checkpointcie. " +
-                    "Użyj osobnego ExperimentName dla nowego eksperymentu."
+                    "Konfiguracja eksperymentu nie zgadza się z checkpointem."
                 );
             }
 
-            Console.WriteLine(
-                $"\nWczytywanie checkpointu: {latest.Path}"
-            );
+            Console.WriteLine($"\nWczytywanie checkpointu: {latest.Path}");
 
-            // Wczytanie wag modelu
             model.load(
                 Path.Combine(latest.Path, "model.dat")
             );
 
+            if (saved.RandomState != 0)
+            {
+                random.State = saved.RandomState;
+                Console.WriteLine("Przywrócono stan generatora losowego.");
+            }
+            else
+            {
+                Console.WriteLine(
+                    "UWAGA: Checkpoint nie zawiera stanu generatora."
+                );
+            }
 
-            bestAccuracy = validCheckpoints.Max(
-                x => x.Metadata.ValidationAccuracy
-            );
+            bestAccuracy = validCheckpoints
+                .Max(x => x.Metadata.ValidationAccuracy);
 
             Console.WriteLine(
                 $"Przywrócono model. Ostatnia epoka: {saved.Epoch}"
@@ -349,6 +409,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
             return saved.Epoch;
         }
+
 
         public void LoadBestModel()
         {
@@ -414,15 +475,24 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     config.BatchSize,
                     config.ImageSize,
                     normalize: config.Normalize,
-                    augmentation: config.Augmentation
+                    augmentation: config.Augmentation,
+                    random: random
                 );
 
-                using var images = batch.Images;
-                using var labels = batch.Labels;
+                using var images = batch.Images.to(torch.device(config.Device));
+                using var labels = batch.Labels.to(torch.device(config.Device));
 
                 optimizer.zero_grad();
 
                 using var predictions = model.forward(images);
+
+                if (predictions.shape[1] != ClassCount)
+                {
+                    throw new InvalidOperationException(
+                        $"Model zwraca {predictions.shape[1]} klas, " +
+                        $"a oczekiwano {ClassCount}."
+                    );
+                }
 
                 using var loss = criterion.call(predictions, labels);
 
@@ -455,18 +525,20 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         }
 
         // walidacja
-        private (double Loss, double Accuracy) Evaluate(
+        private EvaluationMetrics Evaluate(
             List<FoodSample> samples)
         {
-
             if (samples == null || samples.Count == 0)
             {
                 throw new ArgumentException(
-                    "Zbiór danych do ewaluacji jest pusty."
-                );
+                    "Zbior danych do ewaluacji jest pusty.");
             }
 
             model.eval();
+
+            int classCount = ClassCount;
+
+            var metrics = new EvaluationMetrics();
 
             double totalLoss = 0;
             int totalCorrect = 0;
@@ -475,8 +547,7 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             using (torch.no_grad())
             {
                 int batchCount = (int)Math.Ceiling(
-                    (double)samples.Count / config.BatchSize
-                );
+                    (double)samples.Count / config.BatchSize);
 
                 for (int batchIndex = 0;
                      batchIndex < batchCount;
@@ -488,25 +559,33 @@ namespace Projekt___testowanie_i_optymalizacja.Training
 
                     int currentBatchSize = Math.Min(
                         config.BatchSize,
-                        samples.Count - startIndex
-                    );
+                        samples.Count - startIndex);
 
                     var batch = batchLoader.LoadBatch(
                         samples,
                         startIndex,
                         config.BatchSize,
                         config.ImageSize,
-                        normalize: config.Normalize
+                        normalize: config.Normalize,
+                        augmentation: false
                     );
 
-                    using var images = batch.Images;
-                    using var labels = batch.Labels;
+                    using var images = batch.Images.to(torch.device(config.Device));
+                    using var labels = batch.Labels.to(torch.device(config.Device));
 
-                    using var predictions =
-                        model.forward(images);
+                    using var predictions = model.forward(images);
 
-                    using var loss =
-                        criterion.call(predictions, labels);
+                    if (predictions.shape[1] != ClassCount)
+                    {
+                        throw new InvalidOperationException(
+                            $"Model zwraca {predictions.shape[1]} klas, " +
+                            $"a oczekiwano {ClassCount}."
+                        );
+                    }
+
+                    using var loss = criterion.call(
+                        predictions,
+                        labels);
 
                     totalLoss +=
                         loss.ToSingle() * currentBatchSize;
@@ -514,20 +593,97 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     using var predictedLabels =
                         predictions.argmax(1);
 
-                    using var correct =
-                        predictedLabels.eq(labels);
+                    using var predictedCpu = predictedLabels.cpu();
+                    using var actualCpu = labels.cpu();
 
-                    totalCorrect += correct.sum().ToInt32();
+                    long[] predictedArray =
+                        predictedCpu.data<long>().ToArray();
+
+                    long[] actualArray =
+                        actualCpu.data<long>().ToArray();
+
+                    for (int i = 0; i < currentBatchSize; i++)
+                    {
+                        int predicted = (int)predictedArray[i];
+                        int actual = (int)actualArray[i];
+
+                        if (actual < 0 || actual >= classCount ||
+                            predicted < 0 || predicted >= classCount)
+                        {
+                            throw new InvalidOperationException(
+                                "Nieprawidłowa etykieta klasy.");
+                        }
+
+                        metrics.ConfusionMatrix[actual, predicted]++;
+
+                        if (actual == predicted)
+                            totalCorrect++;
+                    }
 
                     totalSamples += currentBatchSize;
                 }
             }
 
-            return (
-                totalLoss / totalSamples,
-                (double)totalCorrect / totalSamples * 100.0
-            );
+            metrics.Loss = totalLoss / totalSamples;
+
+            metrics.Accuracy =
+                (double)totalCorrect / totalSamples * 100.0;
+
+            // Obliczanie Precision, Recall i F1 dla każdej klasy.
+            double precisionSum = 0;
+            double recallSum = 0;
+            double f1Sum = 0;
+
+            for (int c = 0; c < classCount; c++)
+            {
+                long truePositive = metrics.ConfusionMatrix[c, c];
+
+                long falsePositive = 0;
+                long falseNegative = 0;
+
+                for (int j = 0; j < classCount; j++)
+                {
+                    if (j != c)
+                    {
+                        falsePositive +=
+                            metrics.ConfusionMatrix[j, c];
+
+                        falseNegative +=
+                            metrics.ConfusionMatrix[c, j];
+                    }
+                }
+
+                double precision =
+                    truePositive + falsePositive == 0
+                    ? 0
+                    : (double)truePositive /
+                      (truePositive + falsePositive);
+
+                double recall =
+                    truePositive + falseNegative == 0
+                    ? 0
+                    : (double)truePositive /
+                      (truePositive + falseNegative);
+
+                double f1 =
+                    precision + recall == 0
+                    ? 0
+                    : 2 * precision * recall /
+                      (precision + recall);
+
+                precisionSum += precision;
+                recallSum += recall;
+                f1Sum += f1;
+            }
+
+            // Macro average dla 11 klas.
+            metrics.Precision = precisionSum / classCount;
+            metrics.Recall = recallSum / classCount;
+            metrics.F1Score = f1Sum / classCount;
+
+            return metrics;
         }
+
 
         // zapis wynikow
 
@@ -539,7 +695,10 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             double valLoss,
             double valAccuracy,
             double trainSeconds,
-            double valSeconds)
+            double valSeconds,
+            double valPrecision,
+            double valRecall,
+            double valF1)
         {
             double epochSeconds = trainSeconds + valSeconds;
 
@@ -558,6 +717,9 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                 trainAccuracy.ToString("F2", CultureInfo.InvariantCulture),
                 valLoss.ToString("F4", CultureInfo.InvariantCulture),
                 valAccuracy.ToString("F2", CultureInfo.InvariantCulture),
+                valPrecision.ToString("F4", CultureInfo.InvariantCulture),
+                valRecall.ToString("F4", CultureInfo.InvariantCulture),
+                valF1.ToString("F4", CultureInfo.InvariantCulture),
                 trainSeconds.ToString("F2", CultureInfo.InvariantCulture),
                 valSeconds.ToString("F2", CultureInfo.InvariantCulture),
                 epochSeconds.ToString("F2", CultureInfo.InvariantCulture)
@@ -577,16 +739,40 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             int epochs,
             string experimentName)
         {
-            if (trainingSamples.Count == 0 ||
-                validationSamples.Count == 0)
+
+            if (experimentName != config.ExperimentName)
             {
-                throw new Exception(
-                    "Zbior treningowy lub walidacyjny jest pusty."
+                throw new ArgumentException(
+                    "Nazwa eksperymentu nie zgadza się z konfiguracją."
+                );
+            }
+
+            if (epochs <= 0)
+            {
+                throw new ArgumentException(
+                    "Liczba epok musi być większa od zera."
+                );
+            }
+
+            if (trainingSamples == null || trainingSamples.Count == 0 ||
+                validationSamples == null || validationSamples.Count == 0)
+            {
+                throw new ArgumentException(
+                    "Zbiór treningowy lub walidacyjny jest pusty."
                 );
             }
 
             // Wznowienie treningu
             int lastCompletedEpoch = LoadLatestCheckpoint();
+
+            if (lastCompletedEpoch >= epochs)
+            {
+                Console.WriteLine(
+                    "Trening osiągnął już docelową liczbę epok."
+                );
+
+                return;
+            }
 
             Console.WriteLine(
                 $"Ostatnia zakonczona epoka: {lastCompletedEpoch}"
@@ -603,7 +789,6 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             for (int epoch = lastCompletedEpoch + 1;
                  epoch <= epochs;
                  epoch++)
-            {
                 {
                     if (stopRequested)
                     {
@@ -631,6 +816,15 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     Stopwatch validationStopwatch = Stopwatch.StartNew();
 
                     var valMetrics = Evaluate(validationSamples);
+
+                    string confusionMatrixPath = Path.Combine(checkpointPath,
+                        $"confusion_matrix_epoch_{epoch:D4}.csv"
+                    );
+
+                    SaveConfusionMatrix(
+                        valMetrics,
+                        confusionMatrixPath
+                    );
 
                     validationStopwatch.Stop();
 
@@ -684,6 +878,18 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                         $"Najlepsza Validation Accuracy: {bestAccuracy:F2}%"
                     );
 
+                    Console.WriteLine(
+                        $"Validation Precision (Macro): {valMetrics.Precision * 100:F2}%"
+                    );
+
+                    Console.WriteLine(
+                        $"Validation Recall (Macro): {valMetrics.Recall * 100:F2}%"
+                    );
+
+                    Console.WriteLine(
+                        $"Validation F1-Score (Macro): {valMetrics.F1Score * 100:F2}%"
+                    );
+
                     // zapis wynikow
                     SaveResults(
                         experimentName,
@@ -693,7 +899,10 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                         valMetrics.Loss,
                         valMetrics.Accuracy,
                         trainSeconds,
-                        valSeconds
+                        valSeconds,
+                        valMetrics.Precision,
+                        valMetrics.Recall,
+                        valMetrics.F1Score
                     );
 
                     // checkpoint
@@ -713,7 +922,6 @@ namespace Projekt___testowanie_i_optymalizacja.Training
                     }
                 }
 
-            }
 
             totalStopwatch.Stop();
 
@@ -728,7 +936,42 @@ namespace Projekt___testowanie_i_optymalizacja.Training
             Console.WriteLine(
                 $"Najlepsza Validation Accuracy: {bestAccuracy:F2}%"
             );
+
+            
         }
+
+
+        private void SaveConfusionMatrix(
+            EvaluationMetrics metrics,
+            string fileName)
+        {
+            int classCount = metrics.ConfusionMatrix.GetLength(0);
+
+            using var writer = new StreamWriter(fileName);
+
+            writer.Write("Actual/Predicted");
+
+            for (int i = 0; i < classCount; i++)
+            {
+                writer.Write($",Class_{i}");
+            }
+
+            writer.WriteLine();
+
+            for (int i = 0; i < classCount; i++)
+            {
+                writer.Write($"Class_{i}");
+
+                for (int j = 0; j < classCount; j++)
+                {
+                    writer.Write(
+                        $",{metrics.ConfusionMatrix[i, j]}");
+                }
+
+                writer.WriteLine();
+            }
+        }
+
     }
 }
 

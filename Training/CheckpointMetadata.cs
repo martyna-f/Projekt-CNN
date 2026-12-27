@@ -37,5 +37,16 @@ namespace Projekt___testowanie_i_optymalizacja.Training
         public string DataVersion { get; set; } = "v1";
 
         public double ValidationAccuracy { get; set; }
+
+        public bool TransferLearning { get; set; }
+
+        public int NumClasses { get; set; } = 11;
+
+        public string Device { get; set; } = "CPU";
+
+        public int Epochs { get; set; }
+
+        public DateTime SavedAt { get; set; }
+        public ulong RandomState { get; set; }
     }
 }

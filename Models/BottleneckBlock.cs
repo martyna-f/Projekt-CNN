@@ -79,13 +79,20 @@ namespace Projekt___testowanie_i_optymalizacja.Models
                 identity = downsample.forward(input);
             }
 
-            var x = relu.forward(bn1.forward(conv1.forward(input)));
+            var x = conv1.forward(input);
+            x = bn1.forward(x);
+            x = relu.forward(x);
 
-            x = relu.forward(bn2.forward(conv2.forward(x)));
+            x = conv2.forward(x);
+            x = bn2.forward(x);
+            x = relu.forward(x);
 
-            x = bn3.forward(conv3.forward(x));
+            x = conv3.forward(x);
+            x = bn3.forward(x);
 
-            var output = relu.forward(x + identity);
+            x = x + identity;
+
+            var output = relu.forward(x);
 
             return scope.MoveToOuter(output);
         }
