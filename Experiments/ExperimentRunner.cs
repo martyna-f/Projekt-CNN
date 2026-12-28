@@ -1,13 +1,14 @@
-﻿using System;
+﻿using Projekt___testowanie_i_optymalizacja.Data;
+using Projekt___testowanie_i_optymalizacja.Models;
+using Projekt___testowanie_i_optymalizacja.Training;
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using System.IO;
-using Projekt___testowanie_i_optymalizacja.Data;
-using Projekt___testowanie_i_optymalizacja.Models;
-using Projekt___testowanie_i_optymalizacja.Training;
 using TorchSharp;
+using static TorchSharp.torch;
 
 namespace Projekt___testowanie_i_optymalizacja.Experiments
 {
@@ -31,6 +32,12 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
 
         public void Run(ExperimentConfig config)
         {
+
+            Console.WriteLine($"Normalize: {config.Normalize}");
+            Console.WriteLine($"Augmentation: {config.Augmentation}");
+            Console.WriteLine($"Dropout: {config.Dropout}");
+            Console.WriteLine($"Transfer Learning: {config.TransferLearning}");
+
             config.Validate();
 
             if (!config.Architecture.Equals(
@@ -42,13 +49,21 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
                 );
             }
 
-            if (!config.Device.Equals(
-                "CPU",
-                StringComparison.OrdinalIgnoreCase))
+            torch.Device device;
+            if (config.Device.Equals("CUDA", StringComparison.OrdinalIgnoreCase) ||
+                config.Device.Equals("GPU", StringComparison.OrdinalIgnoreCase))
             {
-                throw new NotSupportedException(
-                    "Aktualnie dostępny jest tylko CPU."
-                );
+                if (!torch.cuda.is_available())
+                {
+                    throw new NotSupportedException(
+                        "Wybrano GPU/CUDA, ale TorchSharp nie wykrywa karty NVIDIA lub brakuje pakietu TorchSharp-cuda-windows."
+                    );
+                }
+                device = torch.CUDA;
+            }
+            else
+            {
+                device = torch.CPU;
             }
 
             Console.WriteLine(
@@ -69,6 +84,18 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
 
             var trainingSamples =
                 dataset.LoadSamples("training");
+
+            if (config.DataVersion.Equals("half", StringComparison.OrdinalIgnoreCase))
+            {
+                var rng = new Random(config.Seed);
+                int halfCount = Math.Max(1, trainingSamples.Count / 2);
+                trainingSamples = trainingSamples
+                    .OrderBy(_ => rng.Next())
+                    .Take(halfCount)
+                    .ToList();
+
+                Console.WriteLine($"Użyto podzbioru 'half': {trainingSamples.Count} próbek treningowych.");
+            }
 
             var validationSamples =
                 dataset.LoadSamples("validation");
@@ -91,12 +118,9 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
 
             torch.manual_seed(config.Seed);
 
-            using var model = new ResNet50(
-                dataset.GetClassCount(),
-                config.Dropout
-            );
+            using var model = CreateModel(config, dataset.GetClassCount());
+            model.to(device);
 
-            model.to(torch.CPU);
 
             // Folder eksperymentu
             string experimentPath = Path.Combine(
@@ -156,6 +180,21 @@ namespace Projekt___testowanie_i_optymalizacja.Experiments
             {
                 Run(experiment);
             }
+        }
+        private torch.nn.Module<torch.Tensor, torch.Tensor> CreateModel(
+            ExperimentConfig config,
+            int numClasses)
+        {
+            return config.Architecture.ToLowerInvariant() switch
+            {
+                "resnet50" => new ResNet50(numClasses, config.Dropout),
+                "resnet101" => new ResNet101(numClasses, config.Dropout),
+                "vgg16" => new VGG16(numClasses, config.Dropout),
+                "mobilenet" => new MobileNet(numClasses, config.Dropout),
+                _ => throw new NotSupportedException(
+                    $"Architektura {config.Architecture} nie jest obsługiwana."
+                )
+            };
         }
     }
 }
